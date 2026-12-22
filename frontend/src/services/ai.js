@@ -324,15 +324,15 @@ export function detectProvider(apiKey) {
 export const BULK_CLASSIFICATION_MODEL = 'google/gemini-3.5-flash-lite';
 
 /**
- * Routes bulk classification and census calls for heavy Hydrogen models to
- * Flash Lite while keeping taxonomy/schema design on Hydrogen.
+ * Routes bulk classification and census calls for heavy Helium models to
+ * Flash Lite while keeping taxonomy/schema design on Helium.
  *
  * Contract:
- * - Returns `BULK_CLASSIFICATION_MODEL` when `model` matches `/hydrogen/i`.
+ * - Returns `BULK_CLASSIFICATION_MODEL` when `model` matches `/helium/i`.
  * - Returns `model` unchanged otherwise.
  */
 export function classificationModelFor(model) {
-    return typeof model === 'string' && /hydrogen/i.test(model)
+    return typeof model === 'string' && /helium/i.test(model)
         ? BULK_CLASSIFICATION_MODEL
         : model;
 }

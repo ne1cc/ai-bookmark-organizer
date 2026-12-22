@@ -618,8 +618,8 @@ export class OrganizerService {
     }
 
     calculateAdaptiveBatchSize(totalBookmarks) {
-        // Heavy models (pro tier) get smaller batches; routed Hydrogen runs bulk classification on Flash Lite.
-        const isProModel = /pro|hydrogen/i.test(this.classificationModel || this.model);
+        // Heavy models (pro tier) get smaller batches; routed Helium runs bulk classification on Flash Lite.
+        const isProModel = /pro|helium/i.test(this.classificationModel || this.model);
 
         if (totalBookmarks < 50) {
             return isProModel ? 20 : 30;
