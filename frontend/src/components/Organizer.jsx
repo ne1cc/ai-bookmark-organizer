@@ -1916,16 +1916,21 @@ export default function Organizer({ theme = 'light' }) {
                                     <Switch label="Infer categories" checked={inferCategories} onChange={handleInferCategoriesToggle} />
                                 </div>
 
-                                <div aria-disabled={inferCategories} className={`category-editor ${inferCategories ? 'is-disabled' : ''}`}>
+                                {/* The manual editor only exists while inference is off; the saved
+                                    manual categories stay in state either way, so turning infer off restores them. */}
+                                {inferCategories ? (
+                                    <p className="hint">The AI picks the top-level folders for each run. Turn this off to choose them yourself.</p>
+                                ) : (
+                                <div className="category-editor">
                                     <div className="setting-row">
                                         <span className="hint">{categories.length} chosen</span>
                                         {categories.length > 0 ? (
-                                            <button type="button" className="btn-quiet danger" onClick={handleClearAllCategories} disabled={inferCategories} title="Clear all active categories">
+                                            <button type="button" className="btn-quiet danger" onClick={handleClearAllCategories} title="Clear all active categories">
                                                 <X size={12} />
                                                 <span>Clear All</span>
                                             </button>
                                         ) : (
-                                            <button type="button" className="btn-quiet" onClick={handleResetDefaultCategories} disabled={inferCategories} title="Reset to default categories">
+                                            <button type="button" className="btn-quiet" onClick={handleResetDefaultCategories} title="Reset to default categories">
                                                 <RefreshCw size={12} />
                                                 <span>Reset Defaults</span>
                                             </button>
@@ -1945,7 +1950,6 @@ export default function Organizer({ theme = 'light' }) {
                                             placeholder="Add custom category..."
                                             aria-label="Add custom category"
                                             value={newCategory}
-                                            disabled={inferCategories}
                                             onChange={(e) => setNewCategory(e.target.value)}
                                             onKeyDown={(e) => {
                                                 if (e.key === 'Enter' && newCategory.trim()) {
@@ -1957,7 +1961,6 @@ export default function Organizer({ theme = 'light' }) {
                                         <button
                                             type="button"
                                             className="btn-secondary"
-                                            disabled={inferCategories}
                                             onClick={() => {
                                                 if (newCategory.trim()) {
                                                     handleAddCategory(newCategory);
@@ -1973,14 +1976,14 @@ export default function Organizer({ theme = 'light' }) {
                                     {/* Active Chosen Categories Bin */}
                                     {categories.length === 0 ? (
                                         <div className="empty-note">
-                                            No manual categories selected. The app will infer root-level folders from your bookmark file. Turn off Infer categories to choose the root folders below. Subfolders are always generated automatically inside each root folder.
+                                            No manual categories selected. Add one above or reset to the defaults.
                                         </div>
                                     ) : (
                                         <div className="chip-list">
                                             {categories.map((cat, idx) => (
                                                 <div key={idx} className="chip">
                                                     <span>{cat}</span>
-                                                    <button type="button" className="chip-remove" disabled={inferCategories} onClick={() => handleRemoveCategory(idx)} title={`Remove "${cat}"`}>
+                                                    <button type="button" className="chip-remove" onClick={() => handleRemoveCategory(idx)} title={`Remove "${cat}"`}>
                                                         <X size={14} />
                                                     </button>
                                                 </div>
@@ -2001,7 +2004,6 @@ export default function Organizer({ theme = 'light' }) {
                                                         type="button"
                                                         key={sug}
                                                         className="chip chip-add"
-                                                        disabled={inferCategories}
                                                         onClick={() => handleAddCategory(sug)}
                                                         title={`Add "${sug}" to chosen categories`}
                                                     >
@@ -2013,6 +2015,7 @@ export default function Organizer({ theme = 'light' }) {
                                         </>
                                     )}
                                 </div>
+                                )}
                             </div>
                         </details>
                     )}
@@ -2034,7 +2037,7 @@ export default function Organizer({ theme = 'light' }) {
                                 <div>
                                     <div className="setting-title">Remove Duplicate URLs</div>
                                     <div className="setting-desc">
-                                        Keep one copy of each URL in the organized result; original bookmarks are unchanged
+                                        Keep one copy of each URL in the organized result. Nothing is deleted from your browser.
                                     </div>
                                 </div>
                                 <Switch label="Remove duplicate URLs" checked={removeDuplicates} onChange={handleRemoveDuplicatesToggle} />
@@ -2067,14 +2070,19 @@ export default function Organizer({ theme = 'light' }) {
                                 <Switch label="Clean Titles with AI" checked={cleanTitles} onChange={handleCleanTitlesToggle} />
                             </div>
 
-                            <div className="setting-row">
-                                <div>
-                                    <div className="setting-title">Clean up browser bookmarks now</div>
-                                    <div className="setting-desc">
-                                        Deletes duplicate bookmarks from your browser right away, without organizing. A backup is saved first.
+                            {/* Kept apart from the run settings above: those only shape the organized
+                                copy, while this button deletes from the live browser bookmarks immediately. */}
+                            <div className="options-tools" role="group" aria-labelledby="options-tools-title">
+                                <div id="options-tools-title" className="field-label">Browser tools</div>
+                                <div className="setting-row">
+                                    <div>
+                                        <div className="setting-title">Clean up browser bookmarks now</div>
+                                        <div className="setting-desc">
+                                            Unlike Remove Duplicate URLs, this deletes duplicate bookmarks from your browser right away, without organizing. A backup is saved first.
+                                        </div>
                                     </div>
+                                    <RemoveDuplicatesButton />
                                 </div>
-                                <RemoveDuplicatesButton />
                             </div>
                         </div>
                     </details>
@@ -2172,11 +2180,11 @@ export default function Organizer({ theme = 'light' }) {
             {status === 'complete' && (
                 <section className="group result-summary">
                     <div className="result-title">
+                        {/* Name the folder the run actually created (stats.folderTitle); the
+                            legacy dated titles are only a fallback for older stored runs without it. */}
                         {uploadedFile
                             ? "File Processed! Check your downloads."
-                            : (flatDateSort
-                                ? `All Done! Check your "Chronological Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}" folder in Other Bookmarks.`
-                                : `All Done! Check your "AI Organized Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}" folder in Other Bookmarks.`)}
+                            : `All Done! Check your "${stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}" folder in Other Bookmarks.`}
                     </div>
                     {!uploadedFile && (
                         <div className="hint">(A backup file was also saved to your downloads)</div>

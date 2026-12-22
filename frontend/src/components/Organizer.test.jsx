@@ -120,19 +120,42 @@ describe('Organizer Component UI Tests', () => {
         expect(within(group).getByRole('button', { name: new RegExp(label) }).getAttribute('aria-pressed')).toBe('true')
     })
 
-    it('defaults new installs to inferred categories with no manual selection', () => {
+    it('defaults new installs to inferred categories and hides the manual editor', () => {
         render(<Organizer />)
 
         expect(screen.getByRole('switch', { name: /Infer categories/i }).getAttribute('aria-checked')).toBe('true')
-        expect(screen.getByText(/No manual categories selected/i)).toBeDefined()
-        expect(screen.getByPlaceholderText(/Add custom category/i).disabled).toBe(true)
+        expect(screen.getByText(/The AI picks the top-level folders for each run/i)).toBeDefined()
+        expect(screen.queryByPlaceholderText(/Add custom category/i)).toBeNull()
+        expect(document.querySelector('.category-editor')).toBeNull()
     })
 
-    it('explains that chosen categories are root folders and subfolders remain automatic', () => {
+    it('shows the manual editor only while Infer categories is off', () => {
+        render(<Organizer />)
+
+        fireEvent.click(screen.getByRole('switch', { name: /Infer categories/i }))
+        expect(document.querySelector('.category-editor')).not.toBeNull()
+        expect(screen.queryByText(/The AI picks the top-level folders for each run/i)).toBeNull()
+
+        fireEvent.click(screen.getByRole('switch', { name: /Infer categories/i }))
+        expect(document.querySelector('.category-editor')).toBeNull()
+    })
+
+    it('explains once that chosen categories are root folders and subfolders remain automatic', () => {
+        localStorage.setItem('inferCategories', 'false')
         render(<Organizer />)
 
         expect(screen.getByText(/Your chosen categories become the root-level folders/i)).toBeDefined()
-        expect(screen.getAllByText(/Subfolders are always generated automatically inside each root folder/i).length).toBeGreaterThan(0)
+        expect(screen.getAllByText(/Subfolders are always generated automatically inside each root folder/i)).toHaveLength(1)
+    })
+
+    it('keeps the browser clean-up button in its own tools area, outside the option toggles', () => {
+        render(<Organizer />)
+
+        const tools = screen.getByRole('group', { name: 'Browser tools' })
+        const cleanButton = screen.getByRole('button', { name: 'Clear duplicate bookmarks' })
+        expect(tools.contains(cleanButton)).toBe(true)
+        expect(tools.contains(screen.getByRole('switch', { name: /Remove duplicate URLs/i }))).toBe(false)
+        expect(screen.getByText(/Nothing is deleted from your browser/i)).toBeDefined()
     })
 
     it('renders the complete suggested category pool when manual editing is enabled', () => {
@@ -181,7 +204,8 @@ describe('Organizer Component UI Tests', () => {
 
             expect(screen.getByRole('switch', { name: /Infer categories/i }).getAttribute('aria-checked'))
                 .toBe(String(inferCategories))
-            expect(screen.getByText(/No manual categories selected/i)).toBeDefined()
+            // The empty-selection note lives in the editor, which only renders while inference is off.
+            expect(screen.queryByText(/No manual categories selected/i) !== null).toBe(!inferCategories)
             expect(localStorage.getItem('categories')).toBe('[]')
         }
     )
@@ -767,6 +791,30 @@ describe('In-process and completion date range display', () => {
         await waitFor(() => {
             expect(screen.getByText(/5\/10\/2018 – 8\/20\/2024/i)).toBeDefined()
         })
+    })
+
+    it.each([
+        ['AI', false, '[AI Categorized - Alphabetical] Bookmarks-2026-12-20'],
+        ['flat', true, '[Chronological - Newest First] Bookmarks-2026-12-20']
+    ])('names the real created folder from stats.folderTitle after a %s run', async (_mode, flat, folderTitle) => {
+        localStorage.setItem('apiKey', 'sk-or-test-12345')
+        OrganizerService.mockImplementation(function (apiKey, categories, onProgress) {
+            this.start = vi.fn(async () => {
+                act(() => onProgress({ status: 'done', message: 'Complete!' }))
+                const results = [{ title: 'Item 1', url: 'https://example.com/1', dateAdded: 1609459200000 }]
+                results.stats = { total: 1, isFlat: flat, duplicatesRemoved: 0, deadLinksArchived: 0, folderTitle }
+                return results
+            })
+            this.cancel = vi.fn()
+            this.isCancelled = false
+        })
+
+        render(<Organizer />)
+        if (flat) fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
+        fireEvent.click(screen.getByRole('button', { name: flat ? /Sort My Bookmarks|Organize My Bookmarks/i : /Organize My Bookmarks/i }))
+
+        await waitFor(() => expect(screen.getByText(`All Done! Check your "${folderTitle}" folder in Other Bookmarks.`)).toBeDefined())
+        expect(screen.queryByText(/AI Organized Bookmarks-|Chronological Bookmarks-/)).toBeNull()
     })
 
     it('displays date range under download button on completion screen', async () => {

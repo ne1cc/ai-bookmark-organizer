@@ -424,6 +424,17 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* Options > Browser tools: actions that change live bookmarks, set apart from the run settings. */
+.options-tools {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--border);
+}
+
+.options-tools > .setting-row {
+  margin-top: 0.5rem;
+}
+
 /* Nested, lighter disclosure (saved inputs, previous runs). */
 .sub-details {
   padding-top: 0.5rem;
@@ -1160,10 +1171,6 @@ body {
   flex: 1 1 0;
   min-width: 0;
   gap: 0.125rem;
-}
-
-.category-editor.is-disabled {
-  opacity: 0.55;
 }
 
 .chip-list {
