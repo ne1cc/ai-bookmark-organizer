@@ -78,12 +78,12 @@ const MODEL_OPTIONS = [
         description: 'High intelligence & reasoning for everyday bookmark collections.'
     },
     {
-        id: 'google/gemini-4-hydrogen',
-        name: '4 Hydrogen',
-        label: '4 Hydrogen',
+        id: 'google/gemini-helium',
+        name: 'Helium',
+        label: 'Helium',
         badge: 'Best',
-        desc: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite (slower on large schemas).',
-        description: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite (slower on large schemas).'
+        desc: 'Designs the folder structure with Helium and classifies bookmarks fast with 3.5 Flash Lite (slower on large schemas).',
+        description: 'Designs the folder structure with Helium and classifies bookmarks fast with 3.5 Flash Lite (slower on large schemas).'
     },
 ]
 
@@ -92,8 +92,9 @@ const DEFAULT_MODEL_ID = 'google/gemini-3.5-flash-lite'
 // Retired picker ids and the model that replaces each (Google shuts down 3.1 Flash Lite on 2027-05-07).
 const MODEL_MIGRATIONS = {
     'google/gemini-3.1-flash-lite': 'google/gemini-3.5-flash-lite',
-    'google/gemini-3.1-pro-preview': 'google/gemini-4-hydrogen',
-    'google/gemini-2.5-pro': 'google/gemini-4-hydrogen',
+    'google/gemini-3.1-pro-preview': 'google/gemini-helium',
+    'google/gemini-2.5-pro': 'google/gemini-helium',
+    'google/gemini-4-hydrogen': 'google/gemini-helium',
 }
 
 /**
@@ -1337,7 +1338,7 @@ export default function Organizer({ theme = 'light' }) {
                 ]);
             } else {
                 const selectedModelLabel = models.find(m => m.id === selectedModel)?.label || selectedModel;
-                const modelSummary = selectedModel === 'google/gemini-4-hydrogen'
+                const modelSummary = selectedModel === 'google/gemini-helium'
                     ? `${selectedModelLabel} (taxonomy) + 3.5 Flash Lite (classification)`
                     : selectedModelLabel;
                 const subfolderLabel = subfolderOptions.find(opt => opt.id === subfolderTarget)?.label || subfolderTarget;

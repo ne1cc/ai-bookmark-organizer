@@ -250,7 +250,7 @@ export class BackgroundJobRunner {
             this.addLog(`Remove Duplicate URLs: ${removeDuplicates ? 'On' : 'Off'}`);
         } else {
             this.addLog('Starting AI Organization in Background...');
-            const modelSummary = selectedModel === 'google/gemini-4-hydrogen'
+            const modelSummary = selectedModel === 'google/gemini-helium'
                 ? `${selectedModel} (taxonomy) + 3.5 Flash Lite (classification)`
                 : (selectedModel || 'Default');
             this.addLog(`Using Model: ${detectProvider(apiKey) === 'gemini' ? 'Google Gemini' : 'OpenRouter'} ${modelSummary}`);

@@ -326,15 +326,15 @@ describe('OrganizerService adaptive batch sizes', () => {
         expect(service.calculateAdaptiveBatchSize(600)).toBe(50)
     })
 
-    it('uses smaller batches for non-routed Pro models and full Flash batches for routed Hydrogen', () => {
+    it('uses smaller batches for non-routed Pro models and full Flash batches for routed Helium', () => {
         const proService = createOrganizerService('test-key', [], () => {}, 'google/gemini-3.1-pro-preview')
         expect(proService.calculateAdaptiveBatchSize(600)).toBe(40)
 
-        const hydrogenService = createOrganizerService('test-key', [], () => {}, 'google/gemini-4-hydrogen')
-        expect(hydrogenService.calculateAdaptiveBatchSize(600)).toBe(50)
+        const heliumService = createOrganizerService('test-key', [], () => {}, 'google/gemini-helium')
+        expect(heliumService.calculateAdaptiveBatchSize(600)).toBe(50)
     })
 
-    it('routes Hydrogen taxonomy calls to 4 Hydrogen and bulk classification/rehome/detail/census calls to 3.5 Flash Lite', async () => {
+    it('routes Helium taxonomy calls to Helium and bulk classification/rehome/detail/census calls to 3.5 Flash Lite', async () => {
         const bookmarks = Array.from({ length: 8 }, (_, i) => ({
             title: `Link ${i}`,
             url: `https://example.com/${i}`
@@ -363,11 +363,11 @@ describe('OrganizerService adaptive batch sizes', () => {
         )
         vi.spyOn(bookmarksExport, 'downloadBookmarks').mockImplementation(() => {})
 
-        const service = createOrganizerService('test-key', ['Tech', 'Finance'], () => {}, 'google/gemini-4-hydrogen')
+        const service = createOrganizerService('test-key', ['Tech', 'Finance'], () => {}, 'google/gemini-helium')
         await service.start(bookmarks)
 
-        expect(schemaSpy.mock.calls[0][3]).toBe('google/gemini-4-hydrogen')
-        expect(detailSchemaSpy.mock.calls[0][2]).toBe('google/gemini-4-hydrogen')
+        expect(schemaSpy.mock.calls[0][3]).toBe('google/gemini-helium')
+        expect(detailSchemaSpy.mock.calls[0][2]).toBe('google/gemini-helium')
         expect(classifySpy.mock.calls[0][3]).toBe('google/gemini-3.5-flash-lite')
         expect(rehomeSpy.mock.calls[0][3]).toBe('google/gemini-3.5-flash-lite')
         expect(detailClassifySpy.mock.calls[0][3]).toBe('google/gemini-3.5-flash-lite')

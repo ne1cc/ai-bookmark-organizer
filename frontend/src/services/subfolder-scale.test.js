@@ -169,7 +169,7 @@ describe('censusShares', () => {
         expect(global.fetch).not.toHaveBeenCalled()
     })
 
-    it('generateSchema routes its census call to Flash Lite while keeping schema design on Hydrogen', async () => {
+    it('generateSchema routes its census call to Flash Lite while keeping schema design on Helium', async () => {
         const modelsCalled = []
         global.fetch = vi.fn(async (_url, options) => {
             const body = JSON.parse(options.body)
@@ -184,10 +184,10 @@ describe('censusShares', () => {
                 }))
         })
 
-        expect(classificationModelFor('google/gemini-4-hydrogen')).toBe('google/gemini-3.5-flash-lite')
+        expect(classificationModelFor('google/gemini-helium')).toBe('google/gemini-3.5-flash-lite')
         expect(classificationModelFor('google/gemini-3.8-flash')).toBe('google/gemini-3.8-flash')
 
-        await generateSchema(sample, 'sk-or-test-key', ['Finance', 'Health'], 'google/gemini-4-hydrogen')
-        expect(modelsCalled).toEqual(['google/gemini-3.5-flash-lite', 'google/gemini-4-hydrogen'])
+        await generateSchema(sample, 'sk-or-test-key', ['Finance', 'Health'], 'google/gemini-helium')
+        expect(modelsCalled).toEqual(['google/gemini-3.5-flash-lite', 'google/gemini-helium'])
     })
 })
