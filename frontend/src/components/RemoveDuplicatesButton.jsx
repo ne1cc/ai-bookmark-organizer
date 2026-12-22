@@ -53,7 +53,7 @@ export default function RemoveDuplicatesButton() {
     const handleClearDuplicates = async () => {
         if (status === 'running' || isJobRunning) return
         // Deletes across the whole tree, so ask first.
-        if (!window.confirm('Delete duplicate bookmarks across all folders? The oldest copy of each URL is kept, and a backup is saved first.')) return
+        if (!window.confirm('Ready to tidy up? We’ll remove duplicate bookmarks from all your folders and keep the oldest copy of each.\n\nWe’ll save a backup first, just in case.')) return
 
         if (resetTimerRef.current) {
             clearTimeout(resetTimerRef.current)

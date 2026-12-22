@@ -81,8 +81,6 @@ describe('Organizer Component UI Tests', () => {
         render(<Organizer />)
 
         expect(screen.getByText(/Google Gemini \(AI Studio\) or OpenRouter/i)).toBeDefined()
-        // The standalone browser cleaner lives in the Options group now, not the app header.
-        expect(screen.getByRole('button', { name: 'Clear duplicate bookmarks' })).toBeDefined()
         expect(screen.getByPlaceholderText(/AIza\.\.\. or AQ\.\.\. \(Google AI Studio \/ Gemini\) or sk-or-\.\.\. \(OpenRouter\)/i)).toBeDefined()
     })
 
@@ -124,7 +122,7 @@ describe('Organizer Component UI Tests', () => {
         render(<Organizer />)
 
         expect(screen.getByRole('switch', { name: /Infer categories/i }).getAttribute('aria-checked')).toBe('true')
-        expect(screen.getByText(/The AI picks the top-level folders for each run/i)).toBeDefined()
+        expect(screen.getByText(/AI picks your main folders/i)).toBeDefined()
         expect(screen.queryByPlaceholderText(/Add custom category/i)).toBeNull()
         expect(document.querySelector('.category-editor')).toBeNull()
     })
@@ -134,7 +132,6 @@ describe('Organizer Component UI Tests', () => {
 
         fireEvent.click(screen.getByRole('switch', { name: /Infer categories/i }))
         expect(document.querySelector('.category-editor')).not.toBeNull()
-        expect(screen.queryByText(/The AI picks the top-level folders for each run/i)).toBeNull()
 
         fireEvent.click(screen.getByRole('switch', { name: /Infer categories/i }))
         expect(document.querySelector('.category-editor')).toBeNull()
@@ -148,13 +145,14 @@ describe('Organizer Component UI Tests', () => {
         expect(screen.getAllByText(/Subfolders are always generated automatically inside each root folder/i)).toHaveLength(1)
     })
 
-    it('keeps the browser clean-up button in its own tools area, outside the option toggles', () => {
+    it('offers the browser clean-up button only under Sort without AI', () => {
         render(<Organizer />)
 
+        expect(screen.queryByRole('button', { name: 'Clear duplicate bookmarks' })).toBeNull()
+
+        fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
         const tools = screen.getByRole('group', { name: 'Browser tools' })
-        const cleanButton = screen.getByRole('button', { name: 'Clear duplicate bookmarks' })
-        expect(tools.contains(cleanButton)).toBe(true)
-        expect(tools.contains(screen.getByRole('switch', { name: /Remove duplicate URLs/i }))).toBe(false)
+        expect(tools.contains(screen.getByRole('button', { name: 'Clear duplicate bookmarks' }))).toBe(true)
         expect(screen.getByText(/Nothing is deleted from your browser/i)).toBeDefined()
     })
 
@@ -2079,13 +2077,12 @@ describe('Input Bookmarks card', () => {
         }
     }
 
-    it('caches a dropped file and shows the card', async () => {
+    it('caches an opened file and shows the card', async () => {
         chromeWith({})
         const { container } = render(<Organizer />)
         const html = '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p></DL><p>'
         const file = new File([html], 'bookmarks_mpro13.html', { type: 'text/html' })
-        const zone = container.querySelector('[data-testid="dropzone"]')
-        fireEvent.drop(zone, { dataTransfer: { files: [file] } })
+        fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } })
         await waitFor(() => expect(inputService.saveInputBookmarkFile).toHaveBeenCalled())
         const call = inputService.saveInputBookmarkFile.mock.calls[0][0]
         expect(call.filename).toBe('bookmarks_mpro13.html')

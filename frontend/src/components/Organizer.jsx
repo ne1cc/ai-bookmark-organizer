@@ -876,16 +876,6 @@ export default function Organizer({ theme = 'light' }) {
         if (file) processFile(file);
     }, [processFile])
 
-    const handleDrop = useCallback((e) => {
-        e.preventDefault();
-        const file = e.dataTransfer.files[0];
-        if (file) processFile(file);
-    }, [processFile])
-
-    const handleDragOver = useCallback((e) => {
-        e.preventDefault();
-    }, [])
-
     // Restore the cached dropped-in file (spec §12) on mount. Only the tiny
     // metadata record is read here; the multi-megabyte HTML is fetched from
     // storage on demand (download / re-organize) so panel startup stays fast.
@@ -1717,53 +1707,41 @@ export default function Organizer({ theme = 'light' }) {
                         </section>
                     )}
 
-                    {/* Source: browser bookmarks unless a file is dropped in */}
+                    {/* Source: browser bookmarks unless a file is opened */}
                     <section className="group">
                         <div className="field-label">
                             Source
-                            <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Your browser bookmarks'}</span>
+                            <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Defaults to your browser bookmarks'}</span>
                         </div>
-                        <div
-                            data-testid="dropzone"
-                            onDrop={handleDrop}
-                            onDragOver={handleDragOver}
-                            className={`upload-dropzone ${uploadedFile ? 'has-file' : ''}`}
-                            onClick={() => fileInputRef.current.click()}
-                        >
-                            <input
-                                type="file"
-                                ref={fileInputRef}
-                                onChange={handleFileSelect}
-                                accept=".html,.htm"
-                                style={{ display: 'none' }}
-                            />
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            onChange={handleFileSelect}
+                            accept=".html,.htm"
+                            style={{ display: 'none' }}
+                        />
 
-                            {uploadedFile ? (
-                                <div>
-                                    <div className="dropzone-file">
-                                        <FileText size={18} />
-                                        <span>{uploadedFile.name}</span>
-                                    </div>
-                                    <div className="hint">
-                                        {parsedBookmarks
-                                            ? `${parsedBookmarks.length.toLocaleString()} bookmarks ready${activeDateSpan ? ` · Dates ${formatDateSpan(activeDateSpan)}` : ''}`
-                                            : 'Ready to process'}
-                                    </div>
-                                    <button type="button" className="link danger" onClick={(e) => { e.stopPropagation(); resetApp(); }}>
-                                        Remove File
-                                    </button>
+                        {uploadedFile ? (
+                            <div className="source-file">
+                                <div className="source-file-name">
+                                    <FileText size={18} />
+                                    <span>{uploadedFile.name}</span>
                                 </div>
-                            ) : (
-                                // A real button so the picker is reachable by keyboard; its click bubbles to the dropzone.
-                                <button type="button" className="dropzone-btn">
-                                    <Upload size={18} />
-                                    <span>
-                                        Drag & drop bookmarks.html here
-                                        <span className="hint">or click to browse (Optional - defaults to browser's current bookmarks)</span>
-                                    </span>
+                                <div className="hint">
+                                    {parsedBookmarks
+                                        ? `${parsedBookmarks.length.toLocaleString()} bookmarks ready${activeDateSpan ? ` · Dates ${formatDateSpan(activeDateSpan)}` : ''}`
+                                        : 'Ready to process'}
+                                </div>
+                                <button type="button" className="link danger" onClick={resetApp}>
+                                    Remove File
                                 </button>
-                            )}
-                        </div>
+                            </div>
+                        ) : (
+                            <button type="button" className="btn-secondary source-open" onClick={() => fileInputRef.current.click()}>
+                                <Upload size={15} />
+                                <span>Open bookmarks</span>
+                            </button>
+                        )}
                         {savedInputs}
                     </section>
 
@@ -1781,6 +1759,23 @@ export default function Organizer({ theme = 'light' }) {
                             <p className="hint">
                                 {models.find(m => m.id === selectedModel)?.description || MODEL_OPTIONS.find(m => m.id === DEFAULT_MODEL_ID).description}
                             </p>
+                        </section>
+                    )}
+
+                    {/* Browser clean-up: deletes from the live bookmarks immediately, so it sits in its own
+                        card, apart from the sort settings that only shape the sorted copy. */}
+                    {flatDateSort && (
+                        <section className="group" role="group" aria-labelledby="browser-tools-title">
+                            <div id="browser-tools-title" className="field-label">Browser tools</div>
+                            <div className="setting-row">
+                                <div>
+                                    <div className="setting-title">Clean up browser bookmarks now</div>
+                                    <div className="setting-desc">
+                                        Deletes duplicate bookmarks from your browser right away, without sorting. A backup is saved first.
+                                    </div>
+                                </div>
+                                <RemoveDuplicatesButton />
+                            </div>
                         </section>
                     )}
 
@@ -1914,7 +1909,7 @@ export default function Organizer({ theme = 'light' }) {
                                     <div>
                                         <div className="setting-title">Infer categories</div>
                                         <div className="setting-desc">
-                                            AI creates categories from this run’s bookmarks. Manual choices stay saved but inactive.
+                                            AI picks your main folders based on your bookmarks. Turn this off to choose your own.
                                         </div>
                                     </div>
                                     <Switch label="Infer categories" checked={inferCategories} onChange={handleInferCategoriesToggle} />
@@ -1922,9 +1917,7 @@ export default function Organizer({ theme = 'light' }) {
 
                                 {/* The manual editor only exists while inference is off; the saved
                                     manual categories stay in state either way, so turning infer off restores them. */}
-                                {inferCategories ? (
-                                    <p className="hint">The AI picks the top-level folders for each run. Turn this off to choose them yourself.</p>
-                                ) : (
+                                {!inferCategories && (
                                 <div className="category-editor">
                                     <div className="setting-row">
                                         <span className="hint">{categories.length} chosen</span>
@@ -2073,21 +2066,6 @@ export default function Organizer({ theme = 'light' }) {
                                     <Switch label="Clean Titles with AI" checked={cleanTitles} onChange={handleCleanTitlesToggle} />
                                 </div>
                             )}
-
-                            {/* Kept apart from the run settings above: those only shape the organized
-                                copy, while this button deletes from the live browser bookmarks immediately. */}
-                            <div className="options-tools" role="group" aria-labelledby="options-tools-title">
-                                <div id="options-tools-title" className="field-label">Browser tools</div>
-                                <div className="setting-row">
-                                    <div>
-                                        <div className="setting-title">Clean up browser bookmarks now</div>
-                                        <div className="setting-desc">
-                                            Unlike Remove Duplicate URLs, this deletes duplicate bookmarks from your browser right away, without organizing. A backup is saved first.
-                                        </div>
-                                    </div>
-                                    <RemoveDuplicatesButton />
-                                </div>
-                            </div>
                         </div>
                     </details>
 
