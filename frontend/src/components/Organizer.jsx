@@ -4,7 +4,7 @@ import { parseBookmarks } from '../utils/parser'
 import { calculateDateSpan } from '../utils/dates'
 import { createEtaTracker, getActiveElapsedMs, advanceEtaTracker, estimateRemainingMs, formatTimeRemaining } from '../utils/progressEta'
 import { saveInputBookmarkFile, getInputBookmarkMeta, listInputBookmarkFiles, getInputBookmarkHtml, removeInputBookmarkFile, clearAllInputBookmarkFiles, downloadInputBookmarkFile } from '../services/input_bookmarks'
-import { normalizeSubfolderTarget, DEFAULT_SUBFOLDER_TARGET, detectProvider } from '../services/ai'
+import { normalizeSubfolderTarget, DEFAULT_SUBFOLDER_TARGET, detectProvider, classificationModelFor } from '../services/ai'
 import { saveRun, loadRunData, deleteRun, clearHistory } from '../services/runHistory'
 import ReviewPanel from './ReviewPanel'
 import RemoveDuplicatesButton from './RemoveDuplicatesButton'
@@ -70,12 +70,12 @@ const MODEL_OPTIONS = [
         description: 'Recommended default — fast, reliable, and low-cost for all bookmark collections.'
     },
     {
-        id: 'google/gemini-3.8-flash',
-        name: '3.8 Flash',
-        label: '3.8 Flash',
+        id: 'google/gemini-4-hydrogen',
+        name: '4 Hydrogen',
+        label: '4 Hydrogen',
         badge: 'Balanced',
-        desc: 'High intelligence & reasoning for everyday bookmark collections.',
-        description: 'High intelligence & reasoning for everyday bookmark collections.'
+        desc: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite.',
+        description: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite.'
     },
     {
         id: 'google/gemini-helium',
@@ -94,7 +94,7 @@ const MODEL_MIGRATIONS = {
     'google/gemini-3.1-flash-lite': 'google/gemini-3.5-flash-lite',
     'google/gemini-3.1-pro-preview': 'google/gemini-helium',
     'google/gemini-2.5-pro': 'google/gemini-helium',
-    'google/gemini-4-hydrogen': 'google/gemini-helium',
+    'google/gemini-3.8-flash': 'google/gemini-4-hydrogen',
 }
 
 /**
@@ -1330,7 +1330,7 @@ export default function Organizer({ theme = 'light' }) {
                 ]);
             } else {
                 const selectedModelLabel = models.find(m => m.id === selectedModel)?.label || selectedModel;
-                const modelSummary = selectedModel === 'google/gemini-helium'
+                const modelSummary = classificationModelFor(selectedModel) !== selectedModel
                     ? `${selectedModelLabel} (taxonomy) + 3.5 Flash Lite (classification)`
                     : selectedModelLabel;
                 const subfolderLabel = subfolderOptions.find(opt => opt.id === subfolderTarget)?.label || subfolderTarget;

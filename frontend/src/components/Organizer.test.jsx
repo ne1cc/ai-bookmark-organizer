@@ -99,7 +99,7 @@ describe('Organizer Component UI Tests', () => {
 
         const group = screen.getByRole('group', { name: 'AI model' })
         expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
-            '3.5 Flash Lite(Fast)', '3.8 Flash(Balanced)', 'Helium(Best)'
+            '3.5 Flash Lite(Fast)', '4 Hydrogen(Balanced)', 'Helium(Best)'
         ])
         expect(within(group).getByRole('button', { name: /3\.5 Flash Lite/ }).getAttribute('aria-pressed')).toBe('true')
     })
@@ -108,7 +108,8 @@ describe('Organizer Component UI Tests', () => {
         ['google/gemini-3.1-flash-lite', '3.5 Flash Lite'],
         ['google/gemini-3.1-pro-preview', 'Helium'],
         ['google/gemini-helium', 'Helium'],
-        ['google/gemini-4-hydrogen', 'Helium'],
+        ['google/gemini-4-hydrogen', '4 Hydrogen'],
+        ['google/gemini-3.8-flash', '4 Hydrogen'],
         ['not-a-model', '3.5 Flash Lite'],
         ['google/gemini-3.5-flash-lite', '3.5 Flash Lite'],
     ])('maps stored model %s to %s', (stored, label) => {
