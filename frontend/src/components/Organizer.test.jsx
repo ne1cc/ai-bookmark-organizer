@@ -427,7 +427,7 @@ describe('Organizer Component UI Tests', () => {
         })
     })
 
-    it('allows toggling flat date sort (0 AI tokens) which makes API key optional', () => {
+    it('allows toggling flat date sort (0 AI tokens) which hides the API key prompt', () => {
         render(<Organizer />)
 
         const flatToggle = screen.getByRole('switch', { name: /Sort without AI - Flat list/i })
@@ -438,8 +438,19 @@ describe('Organizer Component UI Tests', () => {
         })
         expect(flatToggle.getAttribute('aria-checked')).toBe('true')
 
-        expect(screen.getByText(/Optional for flat sorting/i)).toBeDefined()
+        expect(document.getElementById('api-key')).toBeNull()
+        expect(screen.queryByText('AI model')).toBeNull()
         expect(screen.getByText('Newest bookmarks at the top')).toBeDefined()
+    })
+
+    it('asks for the API key in flat sort only once AI title cleanup is on', () => {
+        render(<Organizer />)
+
+        fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
+        expect(document.getElementById('api-key')).toBeNull()
+
+        fireEvent.click(screen.getByRole('switch', { name: 'Clean Titles with AI' }))
+        expect(document.getElementById('api-key')).not.toBeNull()
     })
 
     it('switches between AI and flat sort from the mode switch', () => {

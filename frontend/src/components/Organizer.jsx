@@ -771,6 +771,8 @@ export default function Organizer({ theme = 'light' }) {
 
     const handleFlatDateSortToggle = useCallback((enabled) => {
         setFlatDateSort(enabled)
+        // An error from the other mode (e.g. missing API key) no longer applies.
+        setErrorMsg('')
     }, [])
 
     const handleDateSortOrderChange = useCallback((order) => {
@@ -1664,54 +1666,57 @@ export default function Organizer({ theme = 'light' }) {
                             : 'AI files your bookmarks into category folders and subfolders.'}
                     </p>
 
-                    {/* API key: one line once saved, full field while empty or being changed */}
-                    <section className="group">
-                        {apiKey && !keyOpen ? (
-                            <div className="setting-row">
-                                <div className="setting-title with-icon">
-                                    <Check size={15} className="ok-icon" />
-                                    {provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} API key saved
+                    {/* API key: only when a model call is needed (AI mode, or AI title cleanup in
+                        flat sort). One line once saved, full field while empty or being changed. */}
+                    {needsKey && (
+                        <section className="group">
+                            {apiKey && !keyOpen ? (
+                                <div className="setting-row">
+                                    <div className="setting-title with-icon">
+                                        <Check size={15} className="ok-icon" />
+                                        {provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'} API key saved
+                                    </div>
+                                    <button type="button" className="btn-quiet" onClick={() => setKeyOpen(true)}>Change</button>
                                 </div>
-                                <button type="button" className="btn-quiet" onClick={() => setKeyOpen(true)}>Change</button>
-                            </div>
-                        ) : (
-                            <>
-                                <label className="field-label" htmlFor="api-key">
-                                    API Key {needsKey ? <span className="required">*</span> : null}
-                                    <span className="hint">
-                                        {needsKey ? 'Google Gemini (AI Studio) or OpenRouter' : 'Optional for flat sorting'}
-                                    </span>
-                                </label>
-                                <input
-                                    id="api-key"
-                                    className="text-input"
-                                    type="password"
-                                    placeholder="AIza... or AQ... (Google AI Studio / Gemini) or sk-or-... (OpenRouter)"
-                                    value={apiKey}
-                                    autoFocus={keyOpen}
-                                    onChange={(e) => { setKeyOpen(true); handleApiKeyChange(e.target.value); }}
-                                    onBlur={() => setKeyOpen(false)}
-                                />
-                                <div className="key-links">
-                                    <a className="link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">
-                                        <span>Get Gemini API Key (Google AI Studio - Free)</span>
-                                        <ExternalLink size={11} />
-                                    </a>
-                                    <a className="link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">
-                                        <span>Get OpenRouter Key</span>
-                                        <ExternalLink size={11} />
-                                    </a>
-                                </div>
-                                <p className="hint with-icon">
-                                    <Lock size={13} className="ok-icon" />
-                                    <span>
-                                        Your API key is stored locally in your browser. The provider is detected
-                                        automatically{apiKey ? `: ${provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'}` : ''}.
-                                    </span>
-                                </p>
-                            </>
-                        )}
-                    </section>
+                            ) : (
+                                <>
+                                    <label className="field-label" htmlFor="api-key">
+                                        API Key <span className="required">*</span>
+                                        <span className="hint">
+                                            Google Gemini (AI Studio) or OpenRouter
+                                        </span>
+                                    </label>
+                                    <input
+                                        id="api-key"
+                                        className="text-input"
+                                        type="password"
+                                        placeholder="AIza... or AQ... (Google AI Studio / Gemini) or sk-or-... (OpenRouter)"
+                                        value={apiKey}
+                                        autoFocus={keyOpen}
+                                        onChange={(e) => { setKeyOpen(true); handleApiKeyChange(e.target.value); }}
+                                        onBlur={() => setKeyOpen(false)}
+                                    />
+                                    <div className="key-links">
+                                        <a className="link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">
+                                            <span>Get Gemini API Key (Google AI Studio - Free)</span>
+                                            <ExternalLink size={11} />
+                                        </a>
+                                        <a className="link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">
+                                            <span>Get OpenRouter Key</span>
+                                            <ExternalLink size={11} />
+                                        </a>
+                                    </div>
+                                    <p className="hint with-icon">
+                                        <Lock size={13} className="ok-icon" />
+                                        <span>
+                                            Your API key is stored locally in your browser. The provider is detected
+                                            automatically{apiKey ? `: ${provider === 'gemini' ? 'Google Gemini' : 'OpenRouter'}` : ''}.
+                                        </span>
+                                    </p>
+                                </>
+                            )}
+                        </section>
+                    )}
 
                     {/* Source: browser bookmarks unless a file is dropped in */}
                     <section className="group">
