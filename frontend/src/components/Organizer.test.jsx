@@ -443,14 +443,15 @@ describe('Organizer Component UI Tests', () => {
         expect(screen.getByText('Newest bookmarks at the top')).toBeDefined()
     })
 
-    it('asks for the API key in flat sort only once AI title cleanup is on', () => {
+    it('offers no AI title cleanup in flat sort, even when it was left on in AI mode', () => {
         render(<Organizer />)
 
-        fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
-        expect(document.getElementById('api-key')).toBeNull()
-
         fireEvent.click(screen.getByRole('switch', { name: 'Clean Titles with AI' }))
-        expect(document.getElementById('api-key')).not.toBeNull()
+        fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
+
+        expect(screen.queryByRole('switch', { name: 'Clean Titles with AI' })).toBeNull()
+        expect(document.getElementById('api-key')).toBeNull()
+        expect(screen.queryByText(/AI titles/)).toBeNull()
     })
 
     it('switches between AI and flat sort from the mode switch', () => {

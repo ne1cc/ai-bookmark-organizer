@@ -254,6 +254,8 @@ export default function Organizer({ theme = 'light' }) {
 
     // Flat chronological sort by date added — ALWAYS false by default on launch
     const [flatDateSort, setFlatDateSort] = useState(false)
+    // Title cleanup is AI-only: the saved setting is kept, but never applies to "Sort without AI".
+    const useAiTitles = cleanTitles && !flatDateSort
     const [dateSortOrder, setDateSortOrder] = useState(() => {
         try {
             const o = localStorage.getItem('dateSortOrder')
@@ -1167,8 +1169,7 @@ export default function Organizer({ theme = 'light' }) {
     }, [activeDateSpan])
 
     const startProcess = useCallback(async () => {
-        const requiresApiKey = !flatDateSort || cleanTitles;
-        if (requiresApiKey && !apiKey) {
+        if (!flatDateSort && !apiKey) {
             setErrorMsg(`Please enter your Google Gemini / AI Studio or OpenRouter API Key.`);
             return;
         }
@@ -1240,8 +1241,7 @@ export default function Organizer({ theme = 'light' }) {
                     { message: isAlpha ? 'Starting Alphabetical Sort...' : 'Starting Chronological Date Sort...', timestamp: new Date() },
                     { message: 'Mode: Flat List (No Folders / Schema-free)', timestamp: new Date() },
                     { message: `Sort Direction: ${orderLabel}`, timestamp: new Date() },
-                    { message: `Remove Duplicate URLs: ${removeDuplicates ? 'On' : 'Off'}`, timestamp: new Date() },
-                    { message: `Clean Bookmark Titles: ${cleanTitles ? 'On' : 'Off'}`, timestamp: new Date() }
+                    { message: `Remove Duplicate URLs: ${removeDuplicates ? 'On' : 'Off'}`, timestamp: new Date() }
                 ]);
             } else {
                 const selectedModelLabel = models.find(m => m.id === selectedModel)?.label || selectedModel;
@@ -1326,7 +1326,7 @@ export default function Organizer({ theme = 'light' }) {
                                     subfolderTarget,
                                     sortAlphabetically,
                                     removeDuplicates,
-                                    cleanTitles,
+                                    cleanTitles: useAiTitles,
                                     flatDateSort,
                                     dateSortOrder: effectiveDateSortOrder,
                                     schemaSortOrder,
@@ -1449,7 +1449,7 @@ export default function Organizer({ theme = 'light' }) {
                 subfolderTarget,
                 sortAlphabetically,
                 removeDuplicates,
-                cleanTitles,
+                useAiTitles,
                 flatDateSort,
                 effectiveDateSortOrder,
                 schemaSortOrder,
@@ -1532,7 +1532,7 @@ export default function Organizer({ theme = 'light' }) {
                 try { chrome.storage.session.remove(['reviewDraft']); } catch {}
             }
         }
-    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
+    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
 
     // Keep the primary action available before a key is entered so browser
     // mode can explain the remaining requirement instead of looking broken.
@@ -1545,7 +1545,7 @@ export default function Organizer({ theme = 'light' }) {
     // progress (typing or Change) rather than derived once from the key.
     const [keyOpen, setKeyOpen] = useState(false);
 
-    const needsKey = !flatDateSort || cleanTitles;
+    const needsKey = !flatDateSort;
     const waitingForReview = Boolean(planForReview || resultForReview);
     const stats = lastOrganized?.stats;
     const breakdown = stats?.categoryBreakdown;
@@ -1666,8 +1666,7 @@ export default function Organizer({ theme = 'light' }) {
                             : 'AI files your bookmarks into category folders and subfolders.'}
                     </p>
 
-                    {/* API key: only when a model call is needed (AI mode, or AI title cleanup in
-                        flat sort). One line once saved, full field while empty or being changed. */}
+                    {/* API key: AI mode only. One line once saved, full field while empty or being changed. */}
                     {needsKey && (
                         <section className="group">
                             {apiKey && !keyOpen ? (
@@ -2033,7 +2032,7 @@ export default function Organizer({ theme = 'light' }) {
                                 {[
                                     removeDuplicates && 'Dedupe',
                                     !flatDateSort && reviewFolders && 'Review',
-                                    cleanTitles && 'AI titles'
+                                    useAiTitles && 'AI titles'
                                 ].filter(Boolean).join(' · ') || 'None on'}
                             </span>
                         </summary>
@@ -2060,20 +2059,20 @@ export default function Organizer({ theme = 'light' }) {
                                 </div>
                             )}
 
-                            <div className="setting-row">
-                                <div>
-                                    <div className="setting-title">
-                                        Clean Titles with AI
-                                        <span className="badge">Consumes AI Tokens</span>
+                            {!flatDateSort && (
+                                <div className="setting-row">
+                                    <div>
+                                        <div className="setting-title">
+                                            Clean Titles with AI
+                                            <span className="badge">Consumes AI Tokens</span>
+                                        </div>
+                                        <div className="setting-desc">
+                                            Uses AI to rewrite messy, truncated, or raw-URL titles into human-readable names. Consumes AI tokens.
+                                        </div>
                                     </div>
-                                    <div className="setting-desc">
-                                        {flatDateSort
-                                            ? `Uses AI to rewrite cryptic, truncated, or raw-URL titles into clean names while preserving ${flatSortType === 'alpha' ? 'alphabetical' : 'chronological date'} order. Consumes AI tokens and requires an API key.`
-                                            : 'Uses AI to rewrite messy, truncated, or raw-URL titles into human-readable names. Consumes AI tokens.'}
-                                    </div>
+                                    <Switch label="Clean Titles with AI" checked={cleanTitles} onChange={handleCleanTitlesToggle} />
                                 </div>
-                                <Switch label="Clean Titles with AI" checked={cleanTitles} onChange={handleCleanTitlesToggle} />
-                            </div>
+                            )}
 
                             {/* Kept apart from the run settings above: those only shape the organized
                                 copy, while this button deletes from the live browser bookmarks immediately. */}
