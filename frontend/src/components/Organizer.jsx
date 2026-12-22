@@ -288,6 +288,8 @@ export default function Organizer({ theme = 'light' }) {
 
     // Flat chronological sort by date added — ALWAYS false by default on launch
     const [flatDateSort, setFlatDateSort] = useState(false)
+    // Title cleanup is AI-only: the saved setting is kept, but never applies to "Sort without AI".
+    const useAiTitles = cleanTitles && !flatDateSort
     const [dateSortOrder, setDateSortOrder] = useState(() => {
         try {
             const o = localStorage.getItem('dateSortOrder')
@@ -843,6 +845,8 @@ export default function Organizer({ theme = 'light' }) {
 
     const handleFlatDateSortToggle = useCallback((enabled) => {
         setFlatDateSort(enabled)
+        // An error from the other mode (e.g. missing API key) no longer applies.
+        setErrorMsg('')
     }, [])
 
     const handleDateSortOrderChange = useCallback((order) => {
@@ -943,16 +947,6 @@ export default function Organizer({ theme = 'light' }) {
         const file = e.target.files[0];
         if (file) processFile(file);
     }, [processFile])
-
-    const handleDrop = useCallback((e) => {
-        e.preventDefault();
-        const file = e.dataTransfer.files[0];
-        if (file) processFile(file);
-    }, [processFile])
-
-    const handleDragOver = useCallback((e) => {
-        e.preventDefault();
-    }, [])
 
     // Restore the cached dropped-in file (spec §12) on mount. Only the tiny
     // metadata record is read here; the multi-megabyte HTML is fetched from
@@ -1252,9 +1246,7 @@ export default function Organizer({ theme = 'light' }) {
     }, [activeDateSpan])
 
     const startProcess = useCallback(async () => {
-        const effectiveCleanTitles = !flatDateSort && cleanTitles;
-        const requiresApiKey = !flatDateSort;
-        if (requiresApiKey && !apiKey) {
+        if (!flatDateSort && !apiKey) {
             setErrorMsg(`Please enter your Google Gemini / AI Studio or OpenRouter API Key.`);
             return;
         }
@@ -1429,7 +1421,7 @@ export default function Organizer({ theme = 'light' }) {
                                     subfolderTarget,
                                     sortAlphabetically,
                                     removeDuplicates,
-                                    cleanTitles: effectiveCleanTitles,
+                                    cleanTitles: useAiTitles,
                                     flatDateSort,
                                     dateSortOrder: effectiveDateSortOrder,
                                     schemaSortOrder,
@@ -1565,7 +1557,7 @@ export default function Organizer({ theme = 'light' }) {
                 subfolderTarget,
                 sortAlphabetically,
                 removeDuplicates,
-                effectiveCleanTitles,
+                useAiTitles,
                 flatDateSort,
                 effectiveDateSortOrder,
                 schemaSortOrder,
@@ -1659,7 +1651,7 @@ export default function Organizer({ theme = 'light' }) {
                 try { chrome.storage.session.remove(['reviewDraft']); } catch {}
             }
         }
-    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
+    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
 
     // Keep the primary action available before a key is entered so browser
     // mode can explain the remaining requirement instead of looking broken.
@@ -1879,53 +1871,41 @@ export default function Organizer({ theme = 'light' }) {
                         </section>
                     )}
 
-                    {/* Source: browser bookmarks unless a file is dropped in */}
+                    {/* Source: browser bookmarks unless a file is opened */}
                     <section className="group">
                         <div className="field-label">
                             Source
-                            <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Your browser bookmarks'}</span>
+                            <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Defaults to your browser bookmarks'}</span>
                         </div>
-                        <div
-                            data-testid="dropzone"
-                            onDrop={handleDrop}
-                            onDragOver={handleDragOver}
-                            className={`upload-dropzone ${uploadedFile ? 'has-file' : ''}`}
-                            onClick={() => fileInputRef.current.click()}
-                        >
-                            <input
-                                type="file"
-                                ref={fileInputRef}
-                                onChange={handleFileSelect}
-                                accept=".html,.htm"
-                                style={{ display: 'none' }}
-                            />
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            onChange={handleFileSelect}
+                            accept=".html,.htm"
+                            style={{ display: 'none' }}
+                        />
 
-                            {uploadedFile ? (
-                                <div>
-                                    <div className="dropzone-file">
-                                        <FileText size={18} />
-                                        <span>{uploadedFile.name}</span>
-                                    </div>
-                                    <div className="hint">
-                                        {parsedBookmarks
-                                            ? `${parsedBookmarks.length.toLocaleString()} bookmarks ready${activeDateSpan ? ` · Dates ${formatDateSpan(activeDateSpan)}` : ''}`
-                                            : 'Ready to process'}
-                                    </div>
-                                    <button type="button" className="link danger" onClick={(e) => { e.stopPropagation(); resetApp(); }}>
-                                        Remove File
-                                    </button>
+                        {uploadedFile ? (
+                            <div className="source-file">
+                                <div className="source-file-name">
+                                    <FileText size={18} />
+                                    <span>{uploadedFile.name}</span>
                                 </div>
-                            ) : (
-                                // A real button so the picker is reachable by keyboard; its click bubbles to the dropzone.
-                                <button type="button" className="dropzone-btn">
-                                    <Upload size={18} />
-                                    <span>
-                                        Drag & drop bookmarks.html here
-                                        <span className="hint">or click to browse (Optional - defaults to browser's current bookmarks)</span>
-                                    </span>
+                                <div className="hint">
+                                    {parsedBookmarks
+                                        ? `${parsedBookmarks.length.toLocaleString()} bookmarks ready${activeDateSpan ? ` · Dates ${formatDateSpan(activeDateSpan)}` : ''}`
+                                        : 'Ready to process'}
+                                </div>
+                                <button type="button" className="link danger" onClick={resetApp}>
+                                    Remove File
                                 </button>
-                            )}
-                        </div>
+                            </div>
+                        ) : (
+                            <button type="button" className="btn-secondary source-open" onClick={() => fileInputRef.current.click()}>
+                                <Upload size={15} />
+                                <span>Open bookmarks</span>
+                            </button>
+                        )}
                         {savedInputs}
                     </section>
 
@@ -1943,6 +1923,23 @@ export default function Organizer({ theme = 'light' }) {
                             <p className="hint">
                                 {models.find(m => m.id === selectedModel)?.description || MODEL_OPTIONS.find(m => m.id === DEFAULT_MODEL_ID).description}
                             </p>
+                        </section>
+                    )}
+
+                    {/* Browser clean-up: deletes from the live bookmarks immediately, so it sits in its own
+                        card, apart from the sort settings that only shape the sorted copy. */}
+                    {flatDateSort && (
+                        <section className="group" role="group" aria-labelledby="browser-tools-title">
+                            <div id="browser-tools-title" className="field-label">Browser tools</div>
+                            <div className="setting-row">
+                                <div>
+                                    <div className="setting-title">Clean up browser bookmarks now</div>
+                                    <div className="setting-desc">
+                                        Deletes duplicate bookmarks from your browser right away, without sorting. A backup is saved first.
+                                    </div>
+                                </div>
+                                <RemoveDuplicatesButton />
+                            </div>
                         </section>
                     )}
 
@@ -2076,22 +2073,25 @@ export default function Organizer({ theme = 'light' }) {
                                     <div>
                                         <div className="setting-title">Infer categories</div>
                                         <div className="setting-desc">
-                                            AI creates categories from this run’s bookmarks. Manual choices stay saved but inactive.
+                                            AI picks your main folders based on your bookmarks. Turn this off to choose your own.
                                         </div>
                                     </div>
                                     <Switch label="Infer categories" checked={inferCategories} onChange={handleInferCategoriesToggle} />
                                 </div>
 
-                                <div aria-disabled={inferCategories} className={`category-editor ${inferCategories ? 'is-disabled' : ''}`}>
+                                {/* The manual editor only exists while inference is off; the saved
+                                    manual categories stay in state either way, so turning infer off restores them. */}
+                                {!inferCategories && (
+                                <div className="category-editor">
                                     <div className="setting-row">
                                         <span className="hint">{categories.length} chosen</span>
                                         {categories.length > 0 ? (
-                                            <button type="button" className="btn-quiet danger" onClick={handleClearAllCategories} disabled={inferCategories} title="Clear all active categories">
+                                            <button type="button" className="btn-quiet danger" onClick={handleClearAllCategories} title="Clear all active categories">
                                                 <X size={12} />
                                                 <span>Clear All</span>
                                             </button>
                                         ) : (
-                                            <button type="button" className="btn-quiet" onClick={handleResetDefaultCategories} disabled={inferCategories} title="Reset to default categories">
+                                            <button type="button" className="btn-quiet" onClick={handleResetDefaultCategories} title="Reset to default categories">
                                                 <RefreshCw size={12} />
                                                 <span>Reset Defaults</span>
                                             </button>
@@ -2111,7 +2111,6 @@ export default function Organizer({ theme = 'light' }) {
                                             placeholder="Add custom category..."
                                             aria-label="Add custom category"
                                             value={newCategory}
-                                            disabled={inferCategories}
                                             onChange={(e) => setNewCategory(e.target.value)}
                                             onKeyDown={(e) => {
                                                 if (e.key === 'Enter' && newCategory.trim()) {
@@ -2123,7 +2122,6 @@ export default function Organizer({ theme = 'light' }) {
                                         <button
                                             type="button"
                                             className="btn-secondary"
-                                            disabled={inferCategories}
                                             onClick={() => {
                                                 if (newCategory.trim()) {
                                                     handleAddCategory(newCategory);
@@ -2139,14 +2137,14 @@ export default function Organizer({ theme = 'light' }) {
                                     {/* Active Chosen Categories Bin */}
                                     {categories.length === 0 ? (
                                         <div className="empty-note">
-                                            No manual categories selected. The app will infer root-level folders from your bookmark file. Turn off Infer categories to choose the root folders below. Subfolders are always generated automatically inside each root folder.
+                                            No manual categories selected. Add one above or reset to the defaults.
                                         </div>
                                     ) : (
                                         <div className="chip-list">
                                             {categories.map((cat, idx) => (
                                                 <div key={idx} className="chip">
                                                     <span>{cat}</span>
-                                                    <button type="button" className="chip-remove" disabled={inferCategories} onClick={() => handleRemoveCategory(idx)} title={`Remove "${cat}"`}>
+                                                    <button type="button" className="chip-remove" onClick={() => handleRemoveCategory(idx)} title={`Remove "${cat}"`}>
                                                         <X size={14} />
                                                     </button>
                                                 </div>
@@ -2167,7 +2165,6 @@ export default function Organizer({ theme = 'light' }) {
                                                         type="button"
                                                         key={sug}
                                                         className="chip chip-add"
-                                                        disabled={inferCategories}
                                                         onClick={() => handleAddCategory(sug)}
                                                         title={`Add "${sug}" to chosen categories`}
                                                     >
@@ -2179,6 +2176,7 @@ export default function Organizer({ theme = 'light' }) {
                                         </>
                                     )}
                                 </div>
+                                )}
                             </div>
                         </details>
                     )}
@@ -2191,7 +2189,7 @@ export default function Organizer({ theme = 'light' }) {
                                 {[
                                     removeDuplicates && 'Dedupe',
                                     !flatDateSort && reviewFolders && 'Review',
-                                    !flatDateSort && cleanTitles && 'AI titles'
+                                    useAiTitles && 'AI titles'
                                 ].filter(Boolean).join(' · ') || 'None on'}
                             </span>
                         </summary>
@@ -2200,7 +2198,7 @@ export default function Organizer({ theme = 'light' }) {
                                 <div>
                                     <div className="setting-title">Remove Duplicate URLs</div>
                                     <div className="setting-desc">
-                                        Keep one copy of each URL in the organized result; original bookmarks are unchanged
+                                        Keep one copy of each URL in the organized result. Nothing is deleted from your browser.
                                     </div>
                                 </div>
                                 <Switch label="Remove duplicate URLs" checked={removeDuplicates} onChange={handleRemoveDuplicatesToggle} />
@@ -2232,16 +2230,6 @@ export default function Organizer({ theme = 'light' }) {
                                     <Switch label="Clean Titles with AI" checked={cleanTitles} onChange={handleCleanTitlesToggle} />
                                 </div>
                             )}
-
-                            <div className="setting-row">
-                                <div>
-                                    <div className="setting-title">Clean up browser bookmarks now</div>
-                                    <div className="setting-desc">
-                                        Deletes duplicate bookmarks from your browser right away, without organizing. A backup is saved first.
-                                    </div>
-                                </div>
-                                <RemoveDuplicatesButton />
-                            </div>
                         </div>
                     </details>
 
@@ -2338,11 +2326,11 @@ export default function Organizer({ theme = 'light' }) {
             {status === 'complete' && (
                 <section className="group result-summary">
                     <div className="result-title">
+                        {/* Name the folder the run actually created (stats.folderTitle); the
+                            legacy dated titles are only a fallback for older stored runs without it. */}
                         {uploadedFile
                             ? "File Processed! Check your downloads."
-                            : (flatDateSort
-                                ? `All Done! Check your "Chronological Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}" folder in Other Bookmarks.`
-                                : `All Done! Check your "AI Organized Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}" folder in Other Bookmarks.`)}
+                            : `All Done! Check your "${stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}" folder in Other Bookmarks.`}
                     </div>
                     {!uploadedFile && (
                         <div className="hint">(A backup file was also saved to your downloads)</div>
