@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { Terminal, AlertCircle, Plus, X, Bookmark, Upload, FileText, Lock, Download, Loader2, RefreshCw, Square, Copy, Check, ChevronDown, ChevronUp, Clock, ArrowDown, ArrowUp, ArrowDownAZ, ArrowUpZA, Globe, FolderTree, ExternalLink, Calendar, Trash2 } from 'lucide-react'
 import { parseBookmarks } from '../utils/parser'
-import { calculateDateSpan } from '../utils/dates'
+import { calculateDateSpan, sortMonthYearBuckets } from '../utils/dates'
 import { createEtaTracker, getActiveElapsedMs, advanceEtaTracker, estimateRemainingMs, formatTimeRemaining } from '../utils/progressEta'
 import { saveInputBookmarkFile, getInputBookmarkMeta, listInputBookmarkFiles, getInputBookmarkHtml, removeInputBookmarkFile, clearAllInputBookmarkFiles, downloadInputBookmarkFile } from '../services/input_bookmarks'
 import { normalizeSubfolderTarget, DEFAULT_SUBFOLDER_TARGET, detectProvider, classificationModelFor } from '../services/ai'
@@ -195,10 +195,8 @@ export default function Organizer({ theme = 'light' }) {
     const [liveSchema, setLiveSchema] = useState(null)
     const [copiedLiveSchema, setCopiedLiveSchema] = useState(false)
 
-    const handleCopySchema = useCallback((breakdown) => {
-        if (!breakdown) return
-        const text = Object.entries(breakdown)
-            .sort(([a], [b]) => a.localeCompare(b))
+    const handleCopySchema = useCallback((entries) => {
+        const text = entries
             .map(([cat, count]) => `${cat}: ${count}`)
             .join('\n')
         navigator.clipboard?.writeText(text).then(() => {
@@ -1683,20 +1681,33 @@ export default function Organizer({ theme = 'light' }) {
     const stats = lastOrganized?.stats;
     const breakdown = stats?.categoryBreakdown;
     const hasBreakdown = Boolean(breakdown) && Object.keys(breakdown).length > 0;
-    const schemaRows = hasBreakdown && Object.entries(breakdown)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([category, count]) => (
-            <div key={category} className="schema-row">
-                <span>{category}</span>
-                <span className="schema-count">{count}</span>
-            </div>
-        ));
+    const isAlphaRun = Boolean(stats?.isFlat) && (stats.tierLabel === 'Alphabetical' || stats.folderTitle?.includes('Alphabetical') || String(stats.dateSortOrder || '').startsWith('alpha'));
+    const flatOrderLabel = isAlphaRun
+        ? (stats.dateSortOrder === 'alpha-desc' ? 'Z–A' : 'A–Z')
+        : (stats?.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First');
+    // Date runs name their folders by month, so list them in the run's date order; categories go A–Z.
+    const folderNames = hasBreakdown
+        ? (stats.isFlat
+            ? sortMonthYearBuckets(Object.keys(breakdown), stats.dateSortOrder === 'desc')
+            : Object.keys(breakdown).sort((a, b) => a.localeCompare(b)))
+        : [];
+    const folderEntries = folderNames.map((name) => [name, breakdown[name]]);
+    const schemaRows = hasBreakdown && (
+        <div className="schema-columns">
+            {folderEntries.map(([category, count]) => (
+                <div key={category} className="schema-row">
+                    <span>{category}</span>
+                    <span className="schema-count">{count.toLocaleString()}</span>
+                </div>
+            ))}
+        </div>
+    );
     const copyButton = hasBreakdown && (
         <button
             type="button"
             className={`btn-quiet ${copiedSchema ? 'is-success' : ''}`}
-            onClick={() => handleCopySchema(breakdown)}
-            title="Copy category list as plain text"
+            onClick={() => handleCopySchema(folderEntries)}
+            title="Copy folder list as plain text"
         >
             {copiedSchema ? <Check size={13} /> : <Copy size={13} />}
             {copiedSchema ? 'Copied' : 'Copy'}
@@ -2220,7 +2231,7 @@ export default function Organizer({ theme = 'light' }) {
                                 <div className="last-run-header">
                                     <div className="setting-desc">
                                         <span>{formatRunTime(lastOrganized.savedAt)}</span> · {lastOrganized.count.toLocaleString()} bookmarks {stats?.isFlat ? 'sorted' : 'organized'}
-                                        {stats?.isFlat && ` · ${stats?.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First'}`}
+                                        {stats?.isFlat && ` · ${flatOrderLabel}`}
                                         {stats?.dateSpan ? ` · ${formatDateSpan(stats.dateSpan)}` : ' · dates not recorded'}
                                         {stats?.duplicatesRemoved > 0 && ` · ${stats.duplicatesRemoved} dupes`}
                                         {stats?.deadLinksArchived > 0 && ` · ${stats.deadLinksArchived} archived`}
@@ -2304,85 +2315,49 @@ export default function Organizer({ theme = 'light' }) {
             {/* Result summary */}
             {status === 'complete' && (
                 <section className="group result-summary">
-                    <div className="result-title">
-                        {/* Name the folder the run actually created (stats.folderTitle); the
-                            legacy dated titles are only a fallback for older stored runs without it. */}
-                        {uploadedFile
-                            ? "File Processed! Check your downloads."
-                            : `All Done! Check your "${stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}" folder in Other Bookmarks.`}
+                    <div className="result-title with-icon">
+                        <Check size={18} /> All done
                     </div>
-                    {!uploadedFile && (
-                        <div className="hint">(A backup file was also saved to your downloads)</div>
-                    )}
+                    {/* Name the folder the run actually created (stats.folderTitle); the
+                        legacy dated titles are only a fallback for older stored runs without it. */}
+                    <div className="result-location">
+                        {uploadedFile
+                            ? 'Your file was processed. Check your downloads.'
+                            : <>Saved to <strong>{stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}</strong> in Other Bookmarks.</>}
+                    </div>
+                    {!uploadedFile && <div className="hint">A backup file is in your downloads.</div>}
                     {stats && (
-                        <div className="stats-pill">
-                            <span><strong>{(stats.total ?? lastOrganized.count ?? 0).toLocaleString()}</strong> {stats.isFlat ? 'sorted' : 'organized'}</span>
-                            <span>•</span>
-                            <span><strong>{stats.duplicatesRemoved ?? 0}</strong> duplicates</span>
-                            {stats.deadLinksArchived > 0 && (
-                                <>
-                                    <span>•</span>
-                                    <span><strong>{stats.deadLinksArchived}</strong> dead archived</span>
-                                </>
-                            )}
+                        <ul className="stats-pill">
+                            <li><strong>{(stats.total ?? lastOrganized.count ?? 0).toLocaleString()}</strong> {stats.isFlat ? 'sorted' : 'organized'}</li>
+                            <li><strong>{stats.duplicatesRemoved ?? 0}</strong> duplicates</li>
+                            {stats.deadLinksArchived > 0 && <li><strong>{stats.deadLinksArchived}</strong> dead archived</li>}
+                            {stats.failedMoves?.length > 0 && <li><strong>{stats.failedMoves.length}</strong> move{stats.failedMoves.length === 1 ? '' : 's'} failed</li>}
                             {stats.isFlat ? (
-                                <>
-                                    <span>•</span>
-                                    <span><strong>{stats.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</strong></span>
-                                </>
+                                <li><strong>{flatOrderLabel}</strong></li>
                             ) : (
                                 <>
-                                    {stats.categoriesCount != null && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.categoriesCount}</strong> categories</span>
-                                        </>
-                                    )}
-                                    {stats.schemaSortOrder && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{SCHEMA_SORT_OPTIONS.find(o => o.id === stats.schemaSortOrder)?.short || 'A–Z'}</strong></span>
-                                        </>
-                                    )}
-                                    {stats.detailFoldersCount > 0 && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.detailFoldersCount}</strong> detail folder{stats.detailFoldersCount === 1 ? '' : 's'}</span>
-                                        </>
-                                    )}
-                                    {stats.detailedSubcategories > 0 && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.detailedSubcategories}</strong> detailed subcategor{stats.detailedSubcategories === 1 ? 'y' : 'ies'}</span>
-                                        </>
-                                    )}
+                                    {stats.categoriesCount != null && <li><strong>{stats.categoriesCount}</strong> categories</li>}
+                                    {stats.schemaSortOrder && <li><strong>{SCHEMA_SORT_OPTIONS.find(o => o.id === stats.schemaSortOrder)?.short || 'A–Z'}</strong></li>}
+                                    {stats.detailFoldersCount > 0 && <li><strong>{stats.detailFoldersCount}</strong> detail folder{stats.detailFoldersCount === 1 ? '' : 's'}</li>}
+                                    {stats.detailedSubcategories > 0 && <li><strong>{stats.detailedSubcategories}</strong> detailed subcategor{stats.detailedSubcategories === 1 ? 'y' : 'ies'}</li>}
                                 </>
                             )}
-                            <span>•</span>
-                            <span>{stats.dateSpan ? `Dates ${formatDateSpan(stats.dateSpan)}` : 'Dates not recorded'}</span>
-                        </div>
+                            <li>{stats.dateSpan ? `Dates ${formatDateSpan(stats.dateSpan)}` : 'Dates not recorded'}</li>
+                        </ul>
                     )}
                     {hasBreakdown && (
                         <div className="schema-box">
                             <div className="setting-row">
                                 <button type="button" className="link plain" onClick={() => setShowSchema(!showSchema)} aria-expanded={showSchema}>
                                     {showSchema ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                                    <span>Category Schema ({Object.keys(breakdown).length})</span>
+                                    <span>Folders ({folderEntries.length})</span>
                                 </button>
                                 {copyButton}
                             </div>
                             {showSchema && <div className="schema-list">{schemaRows}</div>}
                         </div>
                     )}
-                    {stats?.dateSpan && (
-                        <div className="hint">
-                            Date range: <strong>{formatDateSpan(stats.dateSpan)}</strong>
-                        </div>
-                    )}
                     {savedInputs}
-                    <div className="hint">
-                        Returning to the main menu shortly — your results stay downloadable in the last-run banner.
-                    </div>
                 </section>
             )}
 
@@ -2399,9 +2374,9 @@ export default function Organizer({ theme = 'light' }) {
                 </>
             )}
 
-            {/* Activity log: hidden until there is something to read, open while a run is live */}
+            {/* Activity log: hidden until there is something to read, open while a run is live or after it fails */}
             {(logs.length > 0 || status !== 'idle') && (
-                <details className="group log-group" open={status !== 'idle'}>
+                <details className="group log-group" open={status === 'processing' || status === 'error'}>
                     <summary>
                         <span className="group-title with-icon"><Terminal size={14} /> Activity log</span>
                         <span className="group-value">{logs.length} {logs.length === 1 ? 'line' : 'lines'}</span>
@@ -2457,11 +2432,12 @@ export default function Organizer({ theme = 'light' }) {
                                 title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
                             >
                                 <Download size={18} />
-                                {stats?.isFlat ? (stats?.tierLabel === 'Alphabetical' || stats?.folderTitle?.includes('Alphabetical') || (stats?.dateSortOrder && String(stats.dateSortOrder).startsWith('alpha')) ? 'Download Alphabetical Bookmarks' : 'Download Chronological Bookmarks') : 'Download Organized Bookmarks'}
+                                {/* The middle word is dropped in the narrow side panel so the button stays on one line. */}
+                                <span>Download <span className="wide-only">{stats?.isFlat ? (isAlphaRun ? 'Alphabetical' : 'Chronological') : 'Organized'}</span> Bookmarks</span>
                             </button>
                         )}
                         <button type="button" className="btn-secondary" onClick={leaveResults}>
-                            {flatDateSort ? 'Sort Again' : 'Organize Again'}
+                            {(stats?.isFlat ?? flatDateSort) ? 'Sort Again' : 'Organize Again'}
                         </button>
                     </div>
                 ) : status === 'processing' ? (
