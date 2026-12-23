@@ -1251,7 +1251,7 @@ describe('In-process and completion date range display', () => {
             })
         })
 
-        it('keeps completed worker results available after the automatic menu return and a reconnect', async () => {
+        it('stays on the results until the user leaves, then keeps the last run downloadable', async () => {
             vi.useFakeTimers()
             const listeners = []
             const generatedResults = [{
@@ -1283,7 +1283,7 @@ describe('In-process and completion date range display', () => {
                 }
             }
 
-            const firstPanel = render(<Organizer />)
+            render(<Organizer />)
             act(() => {
                 listeners.forEach(listener => listener({
                     type: 'STATUS_UPDATE',
@@ -1292,21 +1292,19 @@ describe('In-process and completion date range display', () => {
             })
             expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
 
-            act(() => vi.advanceTimersByTime(10000))
-            expect(screen.getByRole('button', { name: /Organize My Bookmarks/i })).toBeDefined()
+            act(() => vi.advanceTimersByTime(10 * 60 * 1000))
+            expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
             expect(mockPort.postMessage).not.toHaveBeenCalledWith({ type: 'RESET_JOB' })
             vi.useRealTimers()
+            // The clock jump started the module preload; let it settle so the click gets the mock.
+            await vi.dynamicImportSettled()
 
-            firstPanel.unmount()
-            render(<Organizer />)
-            act(() => {
-                listeners.forEach(listener => listener({
-                    type: 'STATUS_UPDATE',
-                    payload: { id: 'job_complete', status: 'complete', progress: 100, logs: [] }
-                }))
-            })
-            const downloadButton = await screen.findByRole('button', { name: /Download Organized Bookmarks/i })
-            fireEvent.click(downloadButton)
+            fireEvent.click(screen.getByRole('button', { name: 'Organize Again' }))
+            expect(screen.getByRole('button', { name: /Organize My Bookmarks/i })).toBeDefined()
+            expect(mockPort.postMessage).toHaveBeenCalledWith({ type: 'RESET_JOB' })
+
+            bookmarksExport.downloadBookmarks.mockClear()
+            fireEvent.click(screen.getByRole('button', { name: 'Download' }))
             await waitFor(() => {
                 expect(bookmarksExport.downloadBookmarks).toHaveBeenCalledWith(generatedResults)
             })
@@ -1361,7 +1359,7 @@ describe('In-process and completion date range display', () => {
             })
             expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
 
-            act(() => vi.advanceTimersByTime(10000))
+            fireEvent.click(screen.getByRole('button', { name: 'Organize Again' }))
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', { name: /Organize My Bookmarks/i }))
                 await Promise.resolve()

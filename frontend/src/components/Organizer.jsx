@@ -338,8 +338,6 @@ export default function Organizer({ theme = 'light' }) {
     const portRef = useRef(null)
     const resultsRequestPendingRef = useRef(false)
     const cancelRequestedRef = useRef(false)
-    const completionTimerRef = useRef(null)
-    const returnToMenuRef = useRef(null)
     const statusRef = useRef('idle')
     const logsRef = useRef([])
     // Stops the in-panel fallback run's pagehide listeners, set while such a
@@ -366,23 +364,6 @@ export default function Organizer({ theme = 'light' }) {
     // START_JOB before assuming the port is dead and running the job in
     // the panel itself.
     const BACKGROUND_ACK_TIMEOUT_MS = 2500
-
-    // How long the completion summary stays up before the app leaves
-    // organization mode and returns to the main menu.
-    const RETURN_TO_MENU_DELAY_MS = 10000
-
-    // Organization mode is transient: after a run completes, leave the
-    // completion summary up briefly, then hand control back to the main
-    // menu (the last-run banner keeps the results downloadable there).
-    // This is deliberately separate from an explicit reset, which clears the
-    // worker's completed result cache.
-    const scheduleReturnToMenu = useCallback(() => {
-        if (completionTimerRef.current) clearTimeout(completionTimerRef.current)
-        completionTimerRef.current = setTimeout(() => {
-            completionTimerRef.current = null
-            if (returnToMenuRef.current) returnToMenuRef.current()
-        }, RETURN_TO_MENU_DELAY_MS)
-    }, [])
 
     // Synchronize run timing from worker/session snapshots while preserving
     // any locally established start timestamp when a test/legacy payload omits it.
@@ -458,7 +439,6 @@ export default function Organizer({ theme = 'light' }) {
                     setLiveSchema(null);
                     setStatus('complete');
                     setProgress(100);
-                    scheduleReturnToMenu();
                     if (Array.isArray(state.logs) && state.logs.length > 0) {
                         setLogs(state.logs.map(l => ({
                             message: l.message,
@@ -524,7 +504,6 @@ export default function Organizer({ theme = 'light' }) {
                     setStatus('complete');
                     setProgress(100);
                     setBackgroundNotice('');
-                    scheduleReturnToMenu();
                 }
             } else if (msg.type === 'JOB_RESULTS_UNAVAILABLE') {
                 if (!resultsRequestPendingRef.current) return
@@ -535,10 +514,6 @@ export default function Organizer({ theme = 'light' }) {
                 setProgress(0);
                 setErrorMsg(msg.payload?.message || 'Organized results are no longer available. Run organization again.');
                 setBackgroundNotice('');
-                if (completionTimerRef.current) {
-                    clearTimeout(completionTimerRef.current);
-                    completionTimerRef.current = null;
-                }
             } else if (msg.type === 'JOB_COMPLETE') {
                 resultsRequestPendingRef.current = false
                 const { results, meta } = msg.payload || {};
@@ -552,7 +527,6 @@ export default function Organizer({ theme = 'light' }) {
                 setStatus('complete');
                 setProgress(100);
                 setBackgroundNotice('');
-                scheduleReturnToMenu();
             } else if (msg.type === 'JOB_ERROR') {
                 resultsRequestPendingRef.current = false
                 setLiveSchema(null);
@@ -577,7 +551,7 @@ export default function Organizer({ theme = 'light' }) {
                 portRef.current = null;
             }
         });
-    }, [resetRunTiming, scheduleReturnToMenu, syncRunTiming]);
+    }, [resetRunTiming, syncRunTiming]);
 
     // Background job connection & state restoration hook
     useEffect(() => {
@@ -613,7 +587,6 @@ export default function Organizer({ theme = 'light' }) {
                             if (aj.activeDateSpan) setActiveDateSpan(aj.activeDateSpan);
                             setStatus('complete');
                             setProgress(100);
-                            scheduleReturnToMenu();
                             if (Array.isArray(aj.logs) && aj.logs.length > 0) {
                                 setLogs(aj.logs.map(l => ({
                                     message: l.message,
@@ -646,16 +619,12 @@ export default function Organizer({ theme = 'light' }) {
 
         return () => {
             resultsRequestPendingRef.current = false
-            if (completionTimerRef.current) {
-                clearTimeout(completionTimerRef.current);
-                completionTimerRef.current = null;
-            }
             if (portRef.current) {
                 try { portRef.current.disconnect(); } catch {}
                 portRef.current = null;
             }
         };
-    }, [scheduleReturnToMenu, syncRunTiming, wirePort]);
+    }, [syncRunTiming, wirePort]);
 
     // Watchdog: port messages can be dropped while the service worker is
     // busy or restarting, so re-poll its state periodically while a run is
@@ -1190,10 +1159,6 @@ export default function Organizer({ theme = 'light' }) {
 
     const returnToMenu = useCallback(() => {
         resultsRequestPendingRef.current = false
-        if (completionTimerRef.current) {
-            clearTimeout(completionTimerRef.current);
-            completionTimerRef.current = null;
-        }
         setIsCancelling(false);
         setStatus('idle')
         setLogs([])
@@ -1226,7 +1191,15 @@ export default function Organizer({ theme = 'light' }) {
         setActiveDateSpan(null)
     }, [returnToMenu])
 
-    useEffect(() => { returnToMenuRef.current = returnToMenu }, [returnToMenu])
+    // Leaves the results screen only when the user asks. The worker's finished job is
+    // cleared so a reconnect does not reopen the results, but the last run stays
+    // listed on the setup screen and downloadable.
+    const leaveResults = useCallback(() => {
+        try {
+            portRef.current?.postMessage({ type: 'RESET_JOB' });
+        } catch {}
+        returnToMenu()
+    }, [returnToMenu])
 
     // Session snapshot writer for in-panel fallback runs. Mirrors the field
     // layout of the service worker's persistSessionSnapshot so any reader of
@@ -1266,10 +1239,6 @@ export default function Organizer({ theme = 'light' }) {
             return
         }
 
-        if (completionTimerRef.current) {
-            clearTimeout(completionTimerRef.current);
-            completionTimerRef.current = null;
-        }
         setIsCancelling(false);
         cancelRequestedRef.current = false;
         resultsRequestPendingRef.current = false
@@ -1557,7 +1526,6 @@ export default function Organizer({ theme = 'light' }) {
                         setBackgroundNotice('');
                         setStatus('complete');
                         setProgress(100);
-                        scheduleReturnToMenu();
                         panelProgress = 100;
                         persistPanelSnapshot('complete', { completedAt: Date.now() });
                         endPanelRunTracking();
@@ -1661,7 +1629,7 @@ export default function Organizer({ theme = 'light' }) {
                 try { chrome.storage.session.remove(['reviewDraft']); } catch {}
             }
         }
-    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
+    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, wirePort, reviewFolders, writePanelJobSnapshot]);
 
     // Keep the primary action available before a key is entered so browser
     // mode can explain the remaining requirement instead of looking broken.
@@ -2492,7 +2460,7 @@ export default function Organizer({ theme = 'light' }) {
                                 {stats?.isFlat ? (stats?.tierLabel === 'Alphabetical' || stats?.folderTitle?.includes('Alphabetical') || (stats?.dateSortOrder && String(stats.dateSortOrder).startsWith('alpha')) ? 'Download Alphabetical Bookmarks' : 'Download Chronological Bookmarks') : 'Download Organized Bookmarks'}
                             </button>
                         )}
-                        <button type="button" className="btn-secondary" onClick={resetApp}>
+                        <button type="button" className="btn-secondary" onClick={leaveResults}>
                             {flatDateSort ? 'Sort Again' : 'Organize Again'}
                         </button>
                     </div>
