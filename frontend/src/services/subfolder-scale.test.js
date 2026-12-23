@@ -185,6 +185,7 @@ describe('censusShares', () => {
         })
 
         expect(classificationModelFor('google/gemini-helium')).toBe('google/gemini-3.5-flash-lite')
+        expect(classificationModelFor('google/gemini-4-hydrogen')).toBe('google/gemini-3.5-flash-lite')
         expect(classificationModelFor('google/gemini-3.8-flash')).toBe('google/gemini-3.8-flash')
 
         await generateSchema(sample, 'sk-or-test-key', ['Finance', 'Health'], 'google/gemini-helium')

@@ -99,7 +99,7 @@ describe('Organizer Component UI Tests', () => {
 
         const group = screen.getByRole('group', { name: 'AI model' })
         expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
-            '3.5 Flash Lite(Fast)', '3.8 Flash(Balanced)', 'Helium(Best)'
+            '3.5 Flash Lite(Fast)', '4 Hydrogen(Balanced)', 'Helium(Best)'
         ])
         expect(within(group).getByRole('button', { name: /3\.5 Flash Lite/ }).getAttribute('aria-pressed')).toBe('true')
     })
@@ -108,7 +108,8 @@ describe('Organizer Component UI Tests', () => {
         ['google/gemini-3.1-flash-lite', '3.5 Flash Lite'],
         ['google/gemini-3.1-pro-preview', 'Helium'],
         ['google/gemini-helium', 'Helium'],
-        ['google/gemini-4-hydrogen', 'Helium'],
+        ['google/gemini-4-hydrogen', '4 Hydrogen'],
+        ['google/gemini-3.8-flash', '4 Hydrogen'],
         ['not-a-model', '3.5 Flash Lite'],
         ['google/gemini-3.5-flash-lite', '3.5 Flash Lite'],
     ])('maps stored model %s to %s', (stored, label) => {
@@ -718,7 +719,7 @@ describe('Last run banner date reporting', () => {
         expect(text).toContain('1 move failed')
     })
 
-    it('displays date span in the idle schema drawer header when expanded', async () => {
+    it('expands the last run folder list without repeating the dates shown above it', async () => {
         global.chrome = {
             storage: {
                 local: {
@@ -744,11 +745,13 @@ describe('Last run banner date reporting', () => {
             }
         }
         render(<Organizer />)
-        const schemaBtn = screen.getByRole('button', { name: /Schema/i })
+        const foldersBtn = screen.getByRole('button', { name: 'Folders' })
         act(() => {
-            fireEvent.click(schemaBtn)
+            fireEvent.click(foldersBtn)
         })
-        expect(screen.getAllByText(/Dates 1\/1\/2021 – 12\/31\/2023/i).length).toBe(1)
+        expect(screen.getByText('Folders (1)')).toBeDefined()
+        expect(screen.getByText('Tech')).toBeDefined()
+        expect(document.body.textContent.split('1/1/2021 – 12/31/2023').length - 1).toBe(1)
     })
 
     it('backfills dateSpan from chrome.storage.session if organizedMeta lacks dateSpan', async () => {
@@ -868,7 +871,7 @@ describe('In-process and completion date range display', () => {
         if (flat) fireEvent.click(screen.getByRole('switch', { name: /Sort without AI - Flat list/i }))
         fireEvent.click(screen.getByRole('button', { name: flat ? /Sort My Bookmarks|Organize My Bookmarks/i : /Organize My Bookmarks/i }))
 
-        await waitFor(() => expect(screen.getByText(`All Done! Check your "${folderTitle}" folder in Other Bookmarks.`)).toBeDefined())
+        await waitFor(() => expect(screen.getByText(folderTitle, { selector: '.result-location strong' })).toBeDefined())
         expect(screen.queryByText(/AI Organized Bookmarks-|Chronological Bookmarks-/)).toBeNull()
     })
 
@@ -916,9 +919,9 @@ describe('In-process and completion date range display', () => {
         })
 
         await waitFor(() => {
-            expect(screen.getByText(/All Done! Check your "AI Organized Bookmarks/i)).toBeDefined()
-            expect(screen.getByText(/A backup file was also saved to your downloads/i)).toBeDefined()
-            expect(screen.getByText(/Date range:/i)).toBeDefined()
+            expect(screen.getByText(/AI Organized Bookmarks/i, { selector: '.result-location strong' })).toBeDefined()
+            expect(screen.getByText(/A backup file is in your downloads/i)).toBeDefined()
+            expect(document.querySelector('.stats-pill').textContent).toContain('Dates 1/1/2021')
             expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i }).getAttribute('title')).toContain('Dates 1/1/2021')
         })
     })
@@ -1250,7 +1253,7 @@ describe('In-process and completion date range display', () => {
             })
         })
 
-        it('keeps completed worker results available after the automatic menu return and a reconnect', async () => {
+        it('stays on the results until the user leaves, then keeps the last run downloadable', async () => {
             vi.useFakeTimers()
             const listeners = []
             const generatedResults = [{
@@ -1282,7 +1285,7 @@ describe('In-process and completion date range display', () => {
                 }
             }
 
-            const firstPanel = render(<Organizer />)
+            render(<Organizer />)
             act(() => {
                 listeners.forEach(listener => listener({
                     type: 'STATUS_UPDATE',
@@ -1291,21 +1294,19 @@ describe('In-process and completion date range display', () => {
             })
             expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
 
-            act(() => vi.advanceTimersByTime(10000))
-            expect(screen.getByRole('button', { name: /Organize My Bookmarks/i })).toBeDefined()
+            act(() => vi.advanceTimersByTime(10 * 60 * 1000))
+            expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
             expect(mockPort.postMessage).not.toHaveBeenCalledWith({ type: 'RESET_JOB' })
             vi.useRealTimers()
+            // The clock jump started the module preload; let it settle so the click gets the mock.
+            await vi.dynamicImportSettled()
 
-            firstPanel.unmount()
-            render(<Organizer />)
-            act(() => {
-                listeners.forEach(listener => listener({
-                    type: 'STATUS_UPDATE',
-                    payload: { id: 'job_complete', status: 'complete', progress: 100, logs: [] }
-                }))
-            })
-            const downloadButton = await screen.findByRole('button', { name: /Download Organized Bookmarks/i })
-            fireEvent.click(downloadButton)
+            fireEvent.click(screen.getByRole('button', { name: 'Organize Again' }))
+            expect(screen.getByRole('button', { name: /Organize My Bookmarks/i })).toBeDefined()
+            expect(mockPort.postMessage).toHaveBeenCalledWith({ type: 'RESET_JOB' })
+
+            bookmarksExport.downloadBookmarks.mockClear()
+            fireEvent.click(screen.getByRole('button', { name: 'Download' }))
             await waitFor(() => {
                 expect(bookmarksExport.downloadBookmarks).toHaveBeenCalledWith(generatedResults)
             })
@@ -1360,7 +1361,7 @@ describe('In-process and completion date range display', () => {
             })
             expect(screen.getByRole('button', { name: /Download Organized Bookmarks/i })).toBeDefined()
 
-            act(() => vi.advanceTimersByTime(10000))
+            fireEvent.click(screen.getByRole('button', { name: 'Organize Again' }))
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', { name: /Organize My Bookmarks/i }))
                 await Promise.resolve()
@@ -2281,7 +2282,7 @@ describe('Input Bookmarks card', () => {
         })
 
         await waitFor(() => {
-            expect(screen.getByText(/All Done! Check your "AI Organized Bookmarks/i)).toBeDefined()
+            expect(screen.getByText(/AI Organized Bookmarks/i, { selector: '.result-location strong' })).toBeDefined()
         })
 
         // On the complete screen, the input bookmarks card remains visible
@@ -2965,5 +2966,45 @@ describe('Live progress bar & ETA', () => {
         })
         expect(screen.getByText('Paused')).toBeDefined()
         expect(bar.classList.contains('is-paused')).toBe(true)
+    })
+})
+
+describe('Organizer drag and drop', () => {
+    it('loads a bookmarks file dropped on the Source section', async () => {
+        render(<Organizer />)
+        const html = '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF="https://example.com">Example</A></DL><p>'
+        const file = new File([html], 'dropped.html', { type: 'text/html' })
+
+        fireEvent.drop(screen.getByTestId('source'), { dataTransfer: { files: [file] } })
+
+        expect(await screen.findByRole('button', { name: 'Remove File' })).toBeDefined()
+    })
+})
+
+describe('Organizer results page', () => {
+    it('lists month folders in the run order and collapses the activity log', () => {
+        const listeners = []
+        const meta = {
+            count: 6, savedAt: 1757890000000,
+            stats: { isFlat: true, dateSortOrder: 'desc', categoryBreakdown: { 'April 2022': 1, 'May 2026': 3, 'August 2025': 2 } }
+        }
+        global.chrome = {
+            runtime: { connect: () => ({
+                postMessage: vi.fn(), disconnect: vi.fn(),
+                onMessage: { addListener: (fn) => listeners.push(fn) }, onDisconnect: { addListener: vi.fn() }
+            }) },
+            storage: {
+                local: { get: (keys, cb) => cb({}), set: vi.fn(), remove: vi.fn() },
+                session: { get: (keys, cb) => cb({}), set: vi.fn() }
+            }
+        }
+        const { container } = render(<Organizer />)
+        const results = [{ title: 'A', url: 'https://example.com', category: 'May 2026' }]
+        act(() => listeners.forEach((fn) => fn({ type: 'JOB_RESULTS', payload: { results, meta } })))
+
+        const names = [...container.querySelectorAll('.result-summary .schema-row > :first-child')].map((el) => el.textContent)
+        expect(names).toEqual(['May 2026', 'August 2025', 'April 2022'])
+        expect(container.querySelector('.log-group').open).toBe(false)
+        expect(screen.getByRole('button', { name: 'Sort Again' })).toBeDefined()
     })
 })

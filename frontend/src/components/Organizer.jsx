@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { Terminal, AlertCircle, Plus, X, Bookmark, Upload, FileText, Lock, Download, Loader2, RefreshCw, Square, Copy, Check, ChevronDown, ChevronUp, Clock, ArrowDown, ArrowUp, ArrowDownAZ, ArrowUpZA, Globe, FolderTree, ExternalLink, Calendar, Trash2 } from 'lucide-react'
 import { parseBookmarks } from '../utils/parser'
-import { calculateDateSpan } from '../utils/dates'
+import { calculateDateSpan, sortMonthYearBuckets } from '../utils/dates'
 import { createEtaTracker, getActiveElapsedMs, advanceEtaTracker, estimateRemainingMs, formatTimeRemaining } from '../utils/progressEta'
 import { saveInputBookmarkFile, getInputBookmarkMeta, listInputBookmarkFiles, getInputBookmarkHtml, removeInputBookmarkFile, clearAllInputBookmarkFiles, downloadInputBookmarkFile } from '../services/input_bookmarks'
-import { normalizeSubfolderTarget, DEFAULT_SUBFOLDER_TARGET, detectProvider } from '../services/ai'
+import { normalizeSubfolderTarget, DEFAULT_SUBFOLDER_TARGET, detectProvider, classificationModelFor } from '../services/ai'
 import { saveRun, loadRunData, deleteRun, clearHistory } from '../services/runHistory'
 import ReviewPanel from './ReviewPanel'
 import RemoveDuplicatesButton from './RemoveDuplicatesButton'
@@ -70,12 +70,12 @@ const MODEL_OPTIONS = [
         description: 'Recommended default — fast, reliable, and low-cost for all bookmark collections.'
     },
     {
-        id: 'google/gemini-3.8-flash',
-        name: '3.8 Flash',
-        label: '3.8 Flash',
+        id: 'google/gemini-4-hydrogen',
+        name: '4 Hydrogen',
+        label: '4 Hydrogen',
         badge: 'Balanced',
-        desc: 'High intelligence & reasoning for everyday bookmark collections.',
-        description: 'High intelligence & reasoning for everyday bookmark collections.'
+        desc: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite.',
+        description: 'Designs the folder structure with 4 Hydrogen and classifies bookmarks fast with 3.5 Flash Lite.'
     },
     {
         id: 'google/gemini-helium',
@@ -94,7 +94,7 @@ const MODEL_MIGRATIONS = {
     'google/gemini-3.1-flash-lite': 'google/gemini-3.5-flash-lite',
     'google/gemini-3.1-pro-preview': 'google/gemini-helium',
     'google/gemini-2.5-pro': 'google/gemini-helium',
-    'google/gemini-4-hydrogen': 'google/gemini-helium',
+    'google/gemini-3.8-flash': 'google/gemini-4-hydrogen',
 }
 
 /**
@@ -195,10 +195,8 @@ export default function Organizer({ theme = 'light' }) {
     const [liveSchema, setLiveSchema] = useState(null)
     const [copiedLiveSchema, setCopiedLiveSchema] = useState(false)
 
-    const handleCopySchema = useCallback((breakdown) => {
-        if (!breakdown) return
-        const text = Object.entries(breakdown)
-            .sort(([a], [b]) => a.localeCompare(b))
+    const handleCopySchema = useCallback((entries) => {
+        const text = entries
             .map(([cat, count]) => `${cat}: ${count}`)
             .join('\n')
         navigator.clipboard?.writeText(text).then(() => {
@@ -338,8 +336,6 @@ export default function Organizer({ theme = 'light' }) {
     const portRef = useRef(null)
     const resultsRequestPendingRef = useRef(false)
     const cancelRequestedRef = useRef(false)
-    const completionTimerRef = useRef(null)
-    const returnToMenuRef = useRef(null)
     const statusRef = useRef('idle')
     const logsRef = useRef([])
     // Stops the in-panel fallback run's pagehide listeners, set while such a
@@ -366,23 +362,6 @@ export default function Organizer({ theme = 'light' }) {
     // START_JOB before assuming the port is dead and running the job in
     // the panel itself.
     const BACKGROUND_ACK_TIMEOUT_MS = 2500
-
-    // How long the completion summary stays up before the app leaves
-    // organization mode and returns to the main menu.
-    const RETURN_TO_MENU_DELAY_MS = 10000
-
-    // Organization mode is transient: after a run completes, leave the
-    // completion summary up briefly, then hand control back to the main
-    // menu (the last-run banner keeps the results downloadable there).
-    // This is deliberately separate from an explicit reset, which clears the
-    // worker's completed result cache.
-    const scheduleReturnToMenu = useCallback(() => {
-        if (completionTimerRef.current) clearTimeout(completionTimerRef.current)
-        completionTimerRef.current = setTimeout(() => {
-            completionTimerRef.current = null
-            if (returnToMenuRef.current) returnToMenuRef.current()
-        }, RETURN_TO_MENU_DELAY_MS)
-    }, [])
 
     // Synchronize run timing from worker/session snapshots while preserving
     // any locally established start timestamp when a test/legacy payload omits it.
@@ -458,7 +437,6 @@ export default function Organizer({ theme = 'light' }) {
                     setLiveSchema(null);
                     setStatus('complete');
                     setProgress(100);
-                    scheduleReturnToMenu();
                     if (Array.isArray(state.logs) && state.logs.length > 0) {
                         setLogs(state.logs.map(l => ({
                             message: l.message,
@@ -524,7 +502,6 @@ export default function Organizer({ theme = 'light' }) {
                     setStatus('complete');
                     setProgress(100);
                     setBackgroundNotice('');
-                    scheduleReturnToMenu();
                 }
             } else if (msg.type === 'JOB_RESULTS_UNAVAILABLE') {
                 if (!resultsRequestPendingRef.current) return
@@ -535,10 +512,6 @@ export default function Organizer({ theme = 'light' }) {
                 setProgress(0);
                 setErrorMsg(msg.payload?.message || 'Organized results are no longer available. Run organization again.');
                 setBackgroundNotice('');
-                if (completionTimerRef.current) {
-                    clearTimeout(completionTimerRef.current);
-                    completionTimerRef.current = null;
-                }
             } else if (msg.type === 'JOB_COMPLETE') {
                 resultsRequestPendingRef.current = false
                 const { results, meta } = msg.payload || {};
@@ -552,7 +525,6 @@ export default function Organizer({ theme = 'light' }) {
                 setStatus('complete');
                 setProgress(100);
                 setBackgroundNotice('');
-                scheduleReturnToMenu();
             } else if (msg.type === 'JOB_ERROR') {
                 resultsRequestPendingRef.current = false
                 setLiveSchema(null);
@@ -577,7 +549,7 @@ export default function Organizer({ theme = 'light' }) {
                 portRef.current = null;
             }
         });
-    }, [resetRunTiming, scheduleReturnToMenu, syncRunTiming]);
+    }, [resetRunTiming, syncRunTiming]);
 
     // Background job connection & state restoration hook
     useEffect(() => {
@@ -613,7 +585,6 @@ export default function Organizer({ theme = 'light' }) {
                             if (aj.activeDateSpan) setActiveDateSpan(aj.activeDateSpan);
                             setStatus('complete');
                             setProgress(100);
-                            scheduleReturnToMenu();
                             if (Array.isArray(aj.logs) && aj.logs.length > 0) {
                                 setLogs(aj.logs.map(l => ({
                                     message: l.message,
@@ -646,16 +617,12 @@ export default function Organizer({ theme = 'light' }) {
 
         return () => {
             resultsRequestPendingRef.current = false
-            if (completionTimerRef.current) {
-                clearTimeout(completionTimerRef.current);
-                completionTimerRef.current = null;
-            }
             if (portRef.current) {
                 try { portRef.current.disconnect(); } catch {}
                 portRef.current = null;
             }
         };
-    }, [scheduleReturnToMenu, syncRunTiming, wirePort]);
+    }, [syncRunTiming, wirePort]);
 
     // Watchdog: port messages can be dropped while the service worker is
     // busy or restarting, so re-poll its state periodically while a run is
@@ -948,6 +915,16 @@ export default function Organizer({ theme = 'light' }) {
         if (file) processFile(file);
     }, [processFile])
 
+    const handleDrop = useCallback((e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files[0];
+        if (file) processFile(file);
+    }, [processFile])
+
+    const handleDragOver = useCallback((e) => {
+        e.preventDefault();
+    }, [])
+
     // Restore the cached dropped-in file (spec §12) on mount. Only the tiny
     // metadata record is read here; the multi-megabyte HTML is fetched from
     // storage on demand (download / re-organize) so panel startup stays fast.
@@ -1180,10 +1157,6 @@ export default function Organizer({ theme = 'light' }) {
 
     const returnToMenu = useCallback(() => {
         resultsRequestPendingRef.current = false
-        if (completionTimerRef.current) {
-            clearTimeout(completionTimerRef.current);
-            completionTimerRef.current = null;
-        }
         setIsCancelling(false);
         setStatus('idle')
         setLogs([])
@@ -1216,7 +1189,15 @@ export default function Organizer({ theme = 'light' }) {
         setActiveDateSpan(null)
     }, [returnToMenu])
 
-    useEffect(() => { returnToMenuRef.current = returnToMenu }, [returnToMenu])
+    // Leaves the results screen only when the user asks. The worker's finished job is
+    // cleared so a reconnect does not reopen the results, but the last run stays
+    // listed on the setup screen and downloadable.
+    const leaveResults = useCallback(() => {
+        try {
+            portRef.current?.postMessage({ type: 'RESET_JOB' });
+        } catch {}
+        returnToMenu()
+    }, [returnToMenu])
 
     // Session snapshot writer for in-panel fallback runs. Mirrors the field
     // layout of the service worker's persistSessionSnapshot so any reader of
@@ -1256,10 +1237,6 @@ export default function Organizer({ theme = 'light' }) {
             return
         }
 
-        if (completionTimerRef.current) {
-            clearTimeout(completionTimerRef.current);
-            completionTimerRef.current = null;
-        }
         setIsCancelling(false);
         cancelRequestedRef.current = false;
         resultsRequestPendingRef.current = false
@@ -1330,7 +1307,7 @@ export default function Organizer({ theme = 'light' }) {
                 ]);
             } else {
                 const selectedModelLabel = models.find(m => m.id === selectedModel)?.label || selectedModel;
-                const modelSummary = selectedModel === 'google/gemini-helium'
+                const modelSummary = classificationModelFor(selectedModel) !== selectedModel
                     ? `${selectedModelLabel} (taxonomy) + 3.5 Flash Lite (classification)`
                     : selectedModelLabel;
                 const subfolderLabel = subfolderOptions.find(opt => opt.id === subfolderTarget)?.label || subfolderTarget;
@@ -1547,7 +1524,6 @@ export default function Organizer({ theme = 'light' }) {
                         setBackgroundNotice('');
                         setStatus('complete');
                         setProgress(100);
-                        scheduleReturnToMenu();
                         panelProgress = 100;
                         persistPanelSnapshot('complete', { completedAt: Date.now() });
                         endPanelRunTracking();
@@ -1651,7 +1627,7 @@ export default function Organizer({ theme = 'light' }) {
                 try { chrome.storage.session.remove(['reviewDraft']); } catch {}
             }
         }
-    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, scheduleReturnToMenu, wirePort, reviewFolders, writePanelJobSnapshot]);
+    }, [apiKey, provider, models, selectedModel, categories, inferCategories, addLog, parsedBookmarks, subfolderTarget, subfolderOptions, sortAlphabetically, schemaSortOrder, removeDuplicates, cleanTitles, useAiTitles, flatDateSort, dateSortOrder, flatSortType, alphaSortOrder, activeDateSpan, wirePort, reviewFolders, writePanelJobSnapshot]);
 
     // Keep the primary action available before a key is entered so browser
     // mode can explain the remaining requirement instead of looking broken.
@@ -1705,20 +1681,33 @@ export default function Organizer({ theme = 'light' }) {
     const stats = lastOrganized?.stats;
     const breakdown = stats?.categoryBreakdown;
     const hasBreakdown = Boolean(breakdown) && Object.keys(breakdown).length > 0;
-    const schemaRows = hasBreakdown && Object.entries(breakdown)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([category, count]) => (
-            <div key={category} className="schema-row">
-                <span>{category}</span>
-                <span className="schema-count">{count}</span>
-            </div>
-        ));
+    const isAlphaRun = Boolean(stats?.isFlat) && (stats.tierLabel === 'Alphabetical' || stats.folderTitle?.includes('Alphabetical') || String(stats.dateSortOrder || '').startsWith('alpha'));
+    const flatOrderLabel = isAlphaRun
+        ? (stats.dateSortOrder === 'alpha-desc' ? 'Z–A' : 'A–Z')
+        : (stats?.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First');
+    // Date runs name their folders by month, so list them in the run's date order; categories go A–Z.
+    const folderNames = hasBreakdown
+        ? (stats.isFlat
+            ? sortMonthYearBuckets(Object.keys(breakdown), stats.dateSortOrder === 'desc')
+            : Object.keys(breakdown).sort((a, b) => a.localeCompare(b)))
+        : [];
+    const folderEntries = folderNames.map((name) => [name, breakdown[name]]);
+    const schemaRows = hasBreakdown && (
+        <div className="schema-columns">
+            {folderEntries.map(([category, count]) => (
+                <div key={category} className="schema-row">
+                    <span>{category}</span>
+                    <span className="schema-count">{count.toLocaleString()}</span>
+                </div>
+            ))}
+        </div>
+    );
     const copyButton = hasBreakdown && (
         <button
             type="button"
             className={`btn-quiet ${copiedSchema ? 'is-success' : ''}`}
-            onClick={() => handleCopySchema(breakdown)}
-            title="Copy category list as plain text"
+            onClick={() => handleCopySchema(folderEntries)}
+            title="Copy folder list as plain text"
         >
             {copiedSchema ? <Check size={13} /> : <Copy size={13} />}
             {copiedSchema ? 'Copied' : 'Copy'}
@@ -1793,6 +1782,88 @@ export default function Organizer({ theme = 'light' }) {
 
             {status === 'idle' && (
                 <>
+                    {/* Saved results from previous runs come first, so returning users can grab them without scrolling */}
+                    {lastOrganized && (
+                        <section className="group last-run">
+                            <div className="field-label">Last run</div>
+                            <div className="last-run-banner">
+                                <div className="last-run-header">
+                                    <div className="setting-desc">
+                                        <span>{formatRunTime(lastOrganized.savedAt)}</span> · {lastOrganized.count.toLocaleString()} bookmarks {stats?.isFlat ? 'sorted' : 'organized'}
+                                        {stats?.isFlat && ` · ${flatOrderLabel}`}
+                                        {stats?.dateSpan ? ` · ${formatDateSpan(stats.dateSpan)}` : ' · dates not recorded'}
+                                        {stats?.duplicatesRemoved > 0 && ` · ${stats.duplicatesRemoved} dupes`}
+                                        {stats?.deadLinksArchived > 0 && ` · ${stats.deadLinksArchived} archived`}
+                                        {stats?.failedMoves?.length > 0 && ` · ${stats.failedMoves.length} move${stats.failedMoves.length === 1 ? '' : 's'} failed`}
+                                        {stats?.detailFoldersCount > 0 && ` · ${stats.detailFoldersCount} detail folder${stats.detailFoldersCount === 1 ? '' : 's'}`}
+                                        {stats?.detailedSubcategories > 0 && ` · ${stats.detailedSubcategories} detailed subcategor${stats.detailedSubcategories === 1 ? 'y' : 'ies'}`}
+                                    </div>
+                                    <div className="saved-actions">
+                                        {hasBreakdown && (
+                                            <button type="button" className="btn-quiet" onClick={() => setShowIdleSchema(!showIdleSchema)} title="View folder counts" aria-expanded={showIdleSchema}>
+                                                {showIdleSchema ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                                                Folders
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            className="btn-secondary"
+                                            onClick={downloadOrganized}
+                                            title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
+                                        >
+                                            <Download size={15} />
+                                            Download
+                                        </button>
+                                    </div>
+                                </div>
+                                {showIdleSchema && hasBreakdown && (
+                                    <div className="schema-box">
+                                        <div className="setting-row">
+                                            <span className="setting-title">Folders ({Object.keys(breakdown).length})</span>
+                                            {copyButton}
+                                        </div>
+                                        <div className="schema-list">{schemaRows}</div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Every older saved run, newest first, each downloadable (the latest is the banner above) */}
+                            {previousRuns.length > 0 && (
+                                <details className="previous-runs sub-details">
+                                    <summary>Previous runs ({previousRuns.length})</summary>
+                                    <button type="button" className="btn-quiet" onClick={clearPreviousRuns}>
+                                        Clear all previous runs
+                                    </button>
+                                    <ul className="saved-list">
+                                        {previousRuns.map((entry) => (
+                                            <li key={entry.id}>
+                                                <span className="saved-meta">
+                                                    <strong>{formatRunTime(entry.savedAt)}</strong>
+                                                    <br />
+                                                    {[
+                                                        `${entry.count.toLocaleString()} bookmarks`,
+                                                        entry.stats?.categoriesCount ? `${entry.stats.categoriesCount} categories` : '',
+                                                        formatDateSpan(entry.dateSpan || entry.stats?.dateSpan),
+                                                        entry.mode === 'file' ? 'from file' : entry.mode === 'browser' ? 'from browser' : ''
+                                                    ].filter(Boolean).join(' · ')}
+                                                </span>
+                                                <div className="saved-actions">
+                                                    <button type="button" className="btn-quiet" aria-label={`Download run from ${formatRunTime(entry.savedAt)}`} onClick={() => downloadPreviousRun(entry)} title="Save this run as an HTML file">
+                                                        <Download size={13} />
+                                                        Download
+                                                    </button>
+                                                    <button type="button" className="btn-quiet" aria-label={`Delete run from ${formatRunTime(entry.savedAt)}`} onClick={() => removePreviousRun(entry)} title="Delete this saved run">
+                                                        <Trash2 size={13} />
+                                                    </button>
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            )}
+                        </section>
+                    )}
+
                     {/* Mode: the right-hand option keeps the switch role and name the flat-sort toggle always had */}
                     <div role="group" aria-label="Mode" className="segmented mode-switch">
                         <button
@@ -1871,8 +1942,8 @@ export default function Organizer({ theme = 'light' }) {
                         </section>
                     )}
 
-                    {/* Source: browser bookmarks unless a file is opened */}
-                    <section className="group">
+                    {/* Source: browser bookmarks unless a file is opened or dropped here */}
+                    <section className="group" data-testid="source" onDrop={handleDrop} onDragOver={handleDragOver}>
                         <div className="field-label">
                             Source
                             <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Defaults to your browser bookmarks'}</span>
@@ -1906,6 +1977,7 @@ export default function Organizer({ theme = 'light' }) {
                                 <span>Open bookmarks</span>
                             </button>
                         )}
+                        {!uploadedFile && <div className="hint">or drop a bookmarks file here</div>}
                         {savedInputs}
                     </section>
 
@@ -2232,178 +2304,55 @@ export default function Organizer({ theme = 'light' }) {
                             )}
                         </div>
                     </details>
-
-                    {/* Saved results from previous runs (persist across panel sessions) */}
-                    {lastOrganized && (
-                        <section className="group">
-                            <div className="field-label">Last run</div>
-                            <div className="last-run-banner">
-                                <div className="last-run-header">
-                                    <div className="setting-desc">
-                                        <span>{formatRunTime(lastOrganized.savedAt)}</span> · {lastOrganized.count.toLocaleString()} bookmarks {stats?.isFlat ? 'sorted' : 'organized'}
-                                        {stats?.isFlat && ` · ${stats?.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First'}`}
-                                        {stats?.dateSpan ? ` · ${formatDateSpan(stats.dateSpan)}` : ' · dates not recorded'}
-                                        {stats?.duplicatesRemoved > 0 && ` · ${stats.duplicatesRemoved} dupes`}
-                                        {stats?.deadLinksArchived > 0 && ` · ${stats.deadLinksArchived} archived`}
-                                        {stats?.failedMoves?.length > 0 && ` · ${stats.failedMoves.length} move${stats.failedMoves.length === 1 ? '' : 's'} failed`}
-                                        {stats?.detailFoldersCount > 0 && ` · ${stats.detailFoldersCount} detail folder${stats.detailFoldersCount === 1 ? '' : 's'}`}
-                                        {stats?.detailedSubcategories > 0 && ` · ${stats.detailedSubcategories} detailed subcategor${stats.detailedSubcategories === 1 ? 'y' : 'ies'}`}
-                                    </div>
-                                    <div className="saved-actions">
-                                        {hasBreakdown && (
-                                            <button type="button" className="btn-quiet" onClick={() => setShowIdleSchema(!showIdleSchema)} title="View category counts" aria-expanded={showIdleSchema}>
-                                                {showIdleSchema ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                                                Schema
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            className="btn-secondary"
-                                            onClick={downloadOrganized}
-                                            title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
-                                        >
-                                            <Download size={15} />
-                                            Download
-                                        </button>
-                                    </div>
-                                </div>
-                                {showIdleSchema && hasBreakdown && (
-                                    <div className="schema-box">
-                                        <div className="setting-row">
-                                            <span className="setting-title">
-                                                Category Schema ({Object.keys(breakdown).length} categories)
-                                                {stats?.dateSpan && (
-                                                    <span className="hint">· Dates {formatDateSpan(stats.dateSpan)}</span>
-                                                )}
-                                            </span>
-                                            {copyButton}
-                                        </div>
-                                        <div className="schema-list">{schemaRows}</div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Every older saved run, newest first, each downloadable (the latest is the banner above) */}
-                            {previousRuns.length > 0 && (
-                                <details className="previous-runs sub-details">
-                                    <summary>Previous runs ({previousRuns.length})</summary>
-                                    <button type="button" className="btn-quiet" onClick={clearPreviousRuns}>
-                                        Clear all previous runs
-                                    </button>
-                                    <ul className="saved-list">
-                                        {previousRuns.map((entry) => (
-                                            <li key={entry.id}>
-                                                <span className="saved-meta">
-                                                    <strong>{formatRunTime(entry.savedAt)}</strong>
-                                                    <br />
-                                                    {[
-                                                        `${entry.count.toLocaleString()} bookmarks`,
-                                                        entry.stats?.categoriesCount ? `${entry.stats.categoriesCount} categories` : '',
-                                                        formatDateSpan(entry.dateSpan || entry.stats?.dateSpan),
-                                                        entry.mode === 'file' ? 'from file' : entry.mode === 'browser' ? 'from browser' : ''
-                                                    ].filter(Boolean).join(' · ')}
-                                                </span>
-                                                <div className="saved-actions">
-                                                    <button type="button" className="btn-quiet" aria-label={`Download run from ${formatRunTime(entry.savedAt)}`} onClick={() => downloadPreviousRun(entry)} title="Save this run as an HTML file">
-                                                        <Download size={13} />
-                                                        Download
-                                                    </button>
-                                                    <button type="button" className="btn-quiet" aria-label={`Delete run from ${formatRunTime(entry.savedAt)}`} onClick={() => removePreviousRun(entry)} title="Delete this saved run">
-                                                        <Trash2 size={13} />
-                                                    </button>
-                                                </div>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </details>
-                            )}
-                        </section>
-                    )}
                 </>
             )}
 
             {/* Result summary */}
             {status === 'complete' && (
                 <section className="group result-summary">
-                    <div className="result-title">
-                        {/* Name the folder the run actually created (stats.folderTitle); the
-                            legacy dated titles are only a fallback for older stored runs without it. */}
-                        {uploadedFile
-                            ? "File Processed! Check your downloads."
-                            : `All Done! Check your "${stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}" folder in Other Bookmarks.`}
+                    <div className="result-title with-icon">
+                        <Check size={18} /> All done
                     </div>
-                    {!uploadedFile && (
-                        <div className="hint">(A backup file was also saved to your downloads)</div>
-                    )}
+                    {/* Name the folder the run actually created (stats.folderTitle); the
+                        legacy dated titles are only a fallback for older stored runs without it. */}
+                    <div className="result-location">
+                        {uploadedFile
+                            ? 'Your file was processed. Check your downloads.'
+                            : <>Saved to <strong>{stats?.folderTitle || `${flatDateSort ? 'Chronological' : 'AI Organized'} Bookmarks-${new Date(lastOrganized?.savedAt || Date.now()).toISOString().slice(0, 10)}`}</strong> in Other Bookmarks.</>}
+                    </div>
+                    {!uploadedFile && <div className="hint">A backup file is in your downloads.</div>}
                     {stats && (
-                        <div className="stats-pill">
-                            <span><strong>{(stats.total ?? lastOrganized.count ?? 0).toLocaleString()}</strong> {stats.isFlat ? 'sorted' : 'organized'}</span>
-                            <span>•</span>
-                            <span><strong>{stats.duplicatesRemoved ?? 0}</strong> duplicates</span>
-                            {stats.deadLinksArchived > 0 && (
-                                <>
-                                    <span>•</span>
-                                    <span><strong>{stats.deadLinksArchived}</strong> dead archived</span>
-                                </>
-                            )}
+                        <ul className="stats-pill">
+                            <li><strong>{(stats.total ?? lastOrganized.count ?? 0).toLocaleString()}</strong> {stats.isFlat ? 'sorted' : 'organized'}</li>
+                            <li><strong>{stats.duplicatesRemoved ?? 0}</strong> duplicates</li>
+                            {stats.deadLinksArchived > 0 && <li><strong>{stats.deadLinksArchived}</strong> dead archived</li>}
+                            {stats.failedMoves?.length > 0 && <li><strong>{stats.failedMoves.length}</strong> move{stats.failedMoves.length === 1 ? '' : 's'} failed</li>}
                             {stats.isFlat ? (
-                                <>
-                                    <span>•</span>
-                                    <span><strong>{stats.dateSortOrder === 'desc' ? 'Newest First' : 'Oldest First'}</strong></span>
-                                </>
+                                <li><strong>{flatOrderLabel}</strong></li>
                             ) : (
                                 <>
-                                    {stats.categoriesCount != null && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.categoriesCount}</strong> categories</span>
-                                        </>
-                                    )}
-                                    {stats.schemaSortOrder && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{SCHEMA_SORT_OPTIONS.find(o => o.id === stats.schemaSortOrder)?.short || 'A–Z'}</strong></span>
-                                        </>
-                                    )}
-                                    {stats.detailFoldersCount > 0 && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.detailFoldersCount}</strong> detail folder{stats.detailFoldersCount === 1 ? '' : 's'}</span>
-                                        </>
-                                    )}
-                                    {stats.detailedSubcategories > 0 && (
-                                        <>
-                                            <span>•</span>
-                                            <span><strong>{stats.detailedSubcategories}</strong> detailed subcategor{stats.detailedSubcategories === 1 ? 'y' : 'ies'}</span>
-                                        </>
-                                    )}
+                                    {stats.categoriesCount != null && <li><strong>{stats.categoriesCount}</strong> categories</li>}
+                                    {stats.schemaSortOrder && <li><strong>{SCHEMA_SORT_OPTIONS.find(o => o.id === stats.schemaSortOrder)?.short || 'A–Z'}</strong></li>}
+                                    {stats.detailFoldersCount > 0 && <li><strong>{stats.detailFoldersCount}</strong> detail folder{stats.detailFoldersCount === 1 ? '' : 's'}</li>}
+                                    {stats.detailedSubcategories > 0 && <li><strong>{stats.detailedSubcategories}</strong> detailed subcategor{stats.detailedSubcategories === 1 ? 'y' : 'ies'}</li>}
                                 </>
                             )}
-                            <span>•</span>
-                            <span>{stats.dateSpan ? `Dates ${formatDateSpan(stats.dateSpan)}` : 'Dates not recorded'}</span>
-                        </div>
+                            <li>{stats.dateSpan ? `Dates ${formatDateSpan(stats.dateSpan)}` : 'Dates not recorded'}</li>
+                        </ul>
                     )}
                     {hasBreakdown && (
                         <div className="schema-box">
                             <div className="setting-row">
                                 <button type="button" className="link plain" onClick={() => setShowSchema(!showSchema)} aria-expanded={showSchema}>
                                     {showSchema ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                                    <span>Category Schema ({Object.keys(breakdown).length})</span>
+                                    <span>Folders ({folderEntries.length})</span>
                                 </button>
                                 {copyButton}
                             </div>
                             {showSchema && <div className="schema-list">{schemaRows}</div>}
                         </div>
                     )}
-                    {stats?.dateSpan && (
-                        <div className="hint">
-                            Date range: <strong>{formatDateSpan(stats.dateSpan)}</strong>
-                        </div>
-                    )}
                     {savedInputs}
-                    <div className="hint">
-                        Returning to the main menu shortly — your results stay downloadable in the last-run banner.
-                    </div>
                 </section>
             )}
 
@@ -2420,9 +2369,9 @@ export default function Organizer({ theme = 'light' }) {
                 </>
             )}
 
-            {/* Activity log: hidden until there is something to read, open while a run is live */}
+            {/* Activity log: hidden until there is something to read, open while a run is live or after it fails */}
             {(logs.length > 0 || status !== 'idle') && (
-                <details className="group log-group" open={status !== 'idle'}>
+                <details className="group log-group" open={status === 'processing' || status === 'error'}>
                     <summary>
                         <span className="group-title with-icon"><Terminal size={14} /> Activity log</span>
                         <span className="group-value">{logs.length} {logs.length === 1 ? 'line' : 'lines'}</span>
@@ -2478,11 +2427,12 @@ export default function Organizer({ theme = 'light' }) {
                                 title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
                             >
                                 <Download size={18} />
-                                {stats?.isFlat ? (stats?.tierLabel === 'Alphabetical' || stats?.folderTitle?.includes('Alphabetical') || (stats?.dateSortOrder && String(stats.dateSortOrder).startsWith('alpha')) ? 'Download Alphabetical Bookmarks' : 'Download Chronological Bookmarks') : 'Download Organized Bookmarks'}
+                                {/* The middle word is dropped in the narrow side panel so the button stays on one line. */}
+                                <span>Download <span className="wide-only">{stats?.isFlat ? (isAlphaRun ? 'Alphabetical' : 'Chronological') : 'Organized'}</span> Bookmarks</span>
                             </button>
                         )}
-                        <button type="button" className="btn-secondary" onClick={resetApp}>
-                            {flatDateSort ? 'Sort Again' : 'Organize Again'}
+                        <button type="button" className="btn-secondary" onClick={leaveResults}>
+                            {(stats?.isFlat ?? flatDateSort) ? 'Sort Again' : 'Organize Again'}
                         </button>
                     </div>
                 ) : status === 'processing' ? (

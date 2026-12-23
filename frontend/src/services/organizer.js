@@ -491,6 +491,9 @@ export class OrganizerService {
                 return [];
             }
 
+            // A key revoked mid-run stops the run; nothing has been moved yet.
+            if (err?.isKeyRejected) throw err;
+
             // Permanent errors (400-404), network dropouts/timeouts, rate limits (429),
             // and server gateway errors (500/502/503/504) cannot be resolved by splitting the batch.
             // Avoid pointless recursive subdivision that stalls organization with exponential retries.
@@ -1022,6 +1025,13 @@ export class OrganizerService {
         } catch (err) {
             if (this.isCancelled || err?.isCancelled) {
                 return this.cancelled();
+            }
+
+            // No later call can succeed with a rejected key. Falling back to default
+            // folders here would file every bookmark under "General".
+            if (err?.isKeyRejected) {
+                this.onProgress({ status: 'error', message: `Your API key was not accepted: ${err.message}` });
+                throw err;
             }
 
             if (inferenceMode) {

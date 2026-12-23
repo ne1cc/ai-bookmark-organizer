@@ -3,7 +3,7 @@ import { downloadBookmarks } from '../services/bookmarks_export';
 import { saveRun } from '../services/runHistory';
 import { calculateDateSpan } from '../utils/dates';
 import { createStorageSnapshotProvider } from './snapshotProvider';
-import { detectProvider } from '../services/ai';
+import { detectProvider, classificationModelFor } from '../services/ai';
 
 // Progress and log events fire many times per second while classification
 // workers run. Persisting the whole job state (and broadcasting it to every
@@ -250,7 +250,7 @@ export class BackgroundJobRunner {
             this.addLog(`Remove Duplicate URLs: ${removeDuplicates ? 'On' : 'Off'}`);
         } else {
             this.addLog('Starting AI Organization in Background...');
-            const modelSummary = selectedModel === 'google/gemini-helium'
+            const modelSummary = selectedModel && classificationModelFor(selectedModel) !== selectedModel
                 ? `${selectedModel} (taxonomy) + 3.5 Flash Lite (classification)`
                 : (selectedModel || 'Default');
             this.addLog(`Using Model: ${detectProvider(apiKey) === 'gemini' ? 'Google Gemini' : 'OpenRouter'} ${modelSummary}`);
