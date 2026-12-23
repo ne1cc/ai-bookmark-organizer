@@ -719,7 +719,7 @@ describe('Last run banner date reporting', () => {
         expect(text).toContain('1 move failed')
     })
 
-    it('displays date span in the idle schema drawer header when expanded', async () => {
+    it('expands the last run folder list without repeating the dates shown above it', async () => {
         global.chrome = {
             storage: {
                 local: {
@@ -745,11 +745,13 @@ describe('Last run banner date reporting', () => {
             }
         }
         render(<Organizer />)
-        const schemaBtn = screen.getByRole('button', { name: /Schema/i })
+        const foldersBtn = screen.getByRole('button', { name: 'Folders' })
         act(() => {
-            fireEvent.click(schemaBtn)
+            fireEvent.click(foldersBtn)
         })
-        expect(screen.getAllByText(/Dates 1\/1\/2021 – 12\/31\/2023/i).length).toBe(1)
+        expect(screen.getByText('Folders (1)')).toBeDefined()
+        expect(screen.getByText('Tech')).toBeDefined()
+        expect(document.body.textContent.split('1/1/2021 – 12/31/2023').length - 1).toBe(1)
     })
 
     it('backfills dateSpan from chrome.storage.session if organizedMeta lacks dateSpan', async () => {

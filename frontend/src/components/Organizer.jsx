@@ -1782,6 +1782,88 @@ export default function Organizer({ theme = 'light' }) {
 
             {status === 'idle' && (
                 <>
+                    {/* Saved results from previous runs come first, so returning users can grab them without scrolling */}
+                    {lastOrganized && (
+                        <section className="group last-run">
+                            <div className="field-label">Last run</div>
+                            <div className="last-run-banner">
+                                <div className="last-run-header">
+                                    <div className="setting-desc">
+                                        <span>{formatRunTime(lastOrganized.savedAt)}</span> · {lastOrganized.count.toLocaleString()} bookmarks {stats?.isFlat ? 'sorted' : 'organized'}
+                                        {stats?.isFlat && ` · ${flatOrderLabel}`}
+                                        {stats?.dateSpan ? ` · ${formatDateSpan(stats.dateSpan)}` : ' · dates not recorded'}
+                                        {stats?.duplicatesRemoved > 0 && ` · ${stats.duplicatesRemoved} dupes`}
+                                        {stats?.deadLinksArchived > 0 && ` · ${stats.deadLinksArchived} archived`}
+                                        {stats?.failedMoves?.length > 0 && ` · ${stats.failedMoves.length} move${stats.failedMoves.length === 1 ? '' : 's'} failed`}
+                                        {stats?.detailFoldersCount > 0 && ` · ${stats.detailFoldersCount} detail folder${stats.detailFoldersCount === 1 ? '' : 's'}`}
+                                        {stats?.detailedSubcategories > 0 && ` · ${stats.detailedSubcategories} detailed subcategor${stats.detailedSubcategories === 1 ? 'y' : 'ies'}`}
+                                    </div>
+                                    <div className="saved-actions">
+                                        {hasBreakdown && (
+                                            <button type="button" className="btn-quiet" onClick={() => setShowIdleSchema(!showIdleSchema)} title="View folder counts" aria-expanded={showIdleSchema}>
+                                                {showIdleSchema ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                                                Folders
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            className="btn-secondary"
+                                            onClick={downloadOrganized}
+                                            title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
+                                        >
+                                            <Download size={15} />
+                                            Download
+                                        </button>
+                                    </div>
+                                </div>
+                                {showIdleSchema && hasBreakdown && (
+                                    <div className="schema-box">
+                                        <div className="setting-row">
+                                            <span className="setting-title">Folders ({Object.keys(breakdown).length})</span>
+                                            {copyButton}
+                                        </div>
+                                        <div className="schema-list">{schemaRows}</div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Every older saved run, newest first, each downloadable (the latest is the banner above) */}
+                            {previousRuns.length > 0 && (
+                                <details className="previous-runs sub-details">
+                                    <summary>Previous runs ({previousRuns.length})</summary>
+                                    <button type="button" className="btn-quiet" onClick={clearPreviousRuns}>
+                                        Clear all previous runs
+                                    </button>
+                                    <ul className="saved-list">
+                                        {previousRuns.map((entry) => (
+                                            <li key={entry.id}>
+                                                <span className="saved-meta">
+                                                    <strong>{formatRunTime(entry.savedAt)}</strong>
+                                                    <br />
+                                                    {[
+                                                        `${entry.count.toLocaleString()} bookmarks`,
+                                                        entry.stats?.categoriesCount ? `${entry.stats.categoriesCount} categories` : '',
+                                                        formatDateSpan(entry.dateSpan || entry.stats?.dateSpan),
+                                                        entry.mode === 'file' ? 'from file' : entry.mode === 'browser' ? 'from browser' : ''
+                                                    ].filter(Boolean).join(' · ')}
+                                                </span>
+                                                <div className="saved-actions">
+                                                    <button type="button" className="btn-quiet" aria-label={`Download run from ${formatRunTime(entry.savedAt)}`} onClick={() => downloadPreviousRun(entry)} title="Save this run as an HTML file">
+                                                        <Download size={13} />
+                                                        Download
+                                                    </button>
+                                                    <button type="button" className="btn-quiet" aria-label={`Delete run from ${formatRunTime(entry.savedAt)}`} onClick={() => removePreviousRun(entry)} title="Delete this saved run">
+                                                        <Trash2 size={13} />
+                                                    </button>
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            )}
+                        </section>
+                    )}
+
                     {/* Mode: the right-hand option keeps the switch role and name the flat-sort toggle always had */}
                     <div role="group" aria-label="Mode" className="segmented mode-switch">
                         <button
@@ -2222,93 +2304,6 @@ export default function Organizer({ theme = 'light' }) {
                             )}
                         </div>
                     </details>
-
-                    {/* Saved results from previous runs (persist across panel sessions) */}
-                    {lastOrganized && (
-                        <section className="group">
-                            <div className="field-label">Last run</div>
-                            <div className="last-run-banner">
-                                <div className="last-run-header">
-                                    <div className="setting-desc">
-                                        <span>{formatRunTime(lastOrganized.savedAt)}</span> · {lastOrganized.count.toLocaleString()} bookmarks {stats?.isFlat ? 'sorted' : 'organized'}
-                                        {stats?.isFlat && ` · ${flatOrderLabel}`}
-                                        {stats?.dateSpan ? ` · ${formatDateSpan(stats.dateSpan)}` : ' · dates not recorded'}
-                                        {stats?.duplicatesRemoved > 0 && ` · ${stats.duplicatesRemoved} dupes`}
-                                        {stats?.deadLinksArchived > 0 && ` · ${stats.deadLinksArchived} archived`}
-                                        {stats?.failedMoves?.length > 0 && ` · ${stats.failedMoves.length} move${stats.failedMoves.length === 1 ? '' : 's'} failed`}
-                                        {stats?.detailFoldersCount > 0 && ` · ${stats.detailFoldersCount} detail folder${stats.detailFoldersCount === 1 ? '' : 's'}`}
-                                        {stats?.detailedSubcategories > 0 && ` · ${stats.detailedSubcategories} detailed subcategor${stats.detailedSubcategories === 1 ? 'y' : 'ies'}`}
-                                    </div>
-                                    <div className="saved-actions">
-                                        {hasBreakdown && (
-                                            <button type="button" className="btn-quiet" onClick={() => setShowIdleSchema(!showIdleSchema)} title="View category counts" aria-expanded={showIdleSchema}>
-                                                {showIdleSchema ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                                                Schema
-                                            </button>
-                                        )}
-                                        <button
-                                            type="button"
-                                            className="btn-secondary"
-                                            onClick={downloadOrganized}
-                                            title={stats?.dateSpan ? `Download bookmarks (Dates ${formatDateSpan(stats.dateSpan)})` : 'Download bookmarks'}
-                                        >
-                                            <Download size={15} />
-                                            Download
-                                        </button>
-                                    </div>
-                                </div>
-                                {showIdleSchema && hasBreakdown && (
-                                    <div className="schema-box">
-                                        <div className="setting-row">
-                                            <span className="setting-title">
-                                                Category Schema ({Object.keys(breakdown).length} categories)
-                                                {stats?.dateSpan && (
-                                                    <span className="hint">· Dates {formatDateSpan(stats.dateSpan)}</span>
-                                                )}
-                                            </span>
-                                            {copyButton}
-                                        </div>
-                                        <div className="schema-list">{schemaRows}</div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Every older saved run, newest first, each downloadable (the latest is the banner above) */}
-                            {previousRuns.length > 0 && (
-                                <details className="previous-runs sub-details">
-                                    <summary>Previous runs ({previousRuns.length})</summary>
-                                    <button type="button" className="btn-quiet" onClick={clearPreviousRuns}>
-                                        Clear all previous runs
-                                    </button>
-                                    <ul className="saved-list">
-                                        {previousRuns.map((entry) => (
-                                            <li key={entry.id}>
-                                                <span className="saved-meta">
-                                                    <strong>{formatRunTime(entry.savedAt)}</strong>
-                                                    <br />
-                                                    {[
-                                                        `${entry.count.toLocaleString()} bookmarks`,
-                                                        entry.stats?.categoriesCount ? `${entry.stats.categoriesCount} categories` : '',
-                                                        formatDateSpan(entry.dateSpan || entry.stats?.dateSpan),
-                                                        entry.mode === 'file' ? 'from file' : entry.mode === 'browser' ? 'from browser' : ''
-                                                    ].filter(Boolean).join(' · ')}
-                                                </span>
-                                                <div className="saved-actions">
-                                                    <button type="button" className="btn-quiet" aria-label={`Download run from ${formatRunTime(entry.savedAt)}`} onClick={() => downloadPreviousRun(entry)} title="Save this run as an HTML file">
-                                                        <Download size={13} />
-                                                        Download
-                                                    </button>
-                                                    <button type="button" className="btn-quiet" aria-label={`Delete run from ${formatRunTime(entry.savedAt)}`} onClick={() => removePreviousRun(entry)} title="Delete this saved run">
-                                                        <Trash2 size={13} />
-                                                    </button>
-                                                </div>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </details>
-                            )}
-                        </section>
-                    )}
                 </>
             )}
 

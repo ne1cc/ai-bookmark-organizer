@@ -1226,6 +1226,11 @@ body {
    Last run, schema, result summary
    =========================================================== */
 
+/* Past results sit apart from the setup controls for the next run. */
+.last-run {
+  margin-bottom: 1.25rem;
+}
+
 .last-run-banner {
   border: 1px solid var(--border);
   border-radius: 8px;
