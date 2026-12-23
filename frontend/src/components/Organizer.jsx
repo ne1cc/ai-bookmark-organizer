@@ -948,6 +948,16 @@ export default function Organizer({ theme = 'light' }) {
         if (file) processFile(file);
     }, [processFile])
 
+    const handleDrop = useCallback((e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files[0];
+        if (file) processFile(file);
+    }, [processFile])
+
+    const handleDragOver = useCallback((e) => {
+        e.preventDefault();
+    }, [])
+
     // Restore the cached dropped-in file (spec §12) on mount. Only the tiny
     // metadata record is read here; the multi-megabyte HTML is fetched from
     // storage on demand (download / re-organize) so panel startup stays fast.
@@ -1871,8 +1881,8 @@ export default function Organizer({ theme = 'light' }) {
                         </section>
                     )}
 
-                    {/* Source: browser bookmarks unless a file is opened */}
-                    <section className="group">
+                    {/* Source: browser bookmarks unless a file is opened or dropped here */}
+                    <section className="group" data-testid="source" onDrop={handleDrop} onDragOver={handleDragOver}>
                         <div className="field-label">
                             Source
                             <span className="hint">{uploadedFile ? 'Bookmarks file' : 'Defaults to your browser bookmarks'}</span>
@@ -1906,6 +1916,7 @@ export default function Organizer({ theme = 'light' }) {
                                 <span>Open bookmarks</span>
                             </button>
                         )}
+                        {!uploadedFile && <div className="hint">or drop a bookmarks file here</div>}
                         {savedInputs}
                     </section>
 

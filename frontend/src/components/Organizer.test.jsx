@@ -2968,3 +2968,15 @@ describe('Live progress bar & ETA', () => {
         expect(bar.classList.contains('is-paused')).toBe(true)
     })
 })
+
+describe('Organizer drag and drop', () => {
+    it('loads a bookmarks file dropped on the Source section', async () => {
+        render(<Organizer />)
+        const html = '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><A HREF="https://example.com">Example</A></DL><p>'
+        const file = new File([html], 'dropped.html', { type: 'text/html' })
+
+        fireEvent.drop(screen.getByTestId('source'), { dataTransfer: { files: [file] } })
+
+        expect(await screen.findByRole('button', { name: 'Remove File' })).toBeDefined()
+    })
+})
