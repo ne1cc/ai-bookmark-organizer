@@ -172,12 +172,20 @@ const STATUS_LABELS = {
 // `error.message`); dumping the whole thing floods the terminal, so we pull
 // out just the message and pair it with a friendly status label.
 function summarizeApiError(response, errorText) {
-    const status = response?.status || 500;
-    const label = STATUS_LABELS[status] || `request failed (HTTP ${status})`;
+    let status = response?.status || 500;
+    let isKeyRejected = status === 401;
 
     let detail = "";
     try {
         const body = JSON.parse(errorText);
+        // Google answers a wrong "AIza" key with HTTP 400, and a blocked or leaked
+        // key with a 403 PERMISSION_DENIED; name the key as the cause in both.
+        if (body?.error?.details?.some?.(d => d?.reason === 'API_KEY_INVALID')) {
+            status = 401;
+            isKeyRejected = true;
+        } else if (status === 403 && body?.error?.status === 'PERMISSION_DENIED') {
+            isKeyRejected = true;
+        }
         detail = body?.error?.message || body?.message || "";
     } catch {
         // Not JSON (e.g. an HTML gateway page) — fall back to the raw text.
@@ -189,8 +197,10 @@ function summarizeApiError(response, errorText) {
     detail = detail.replace(/\s+/g, " ").trim();
     if (detail.length > 160) detail = detail.slice(0, 157) + "…";
 
+    const label = STATUS_LABELS[status] || `request failed (HTTP ${status})`;
     const error = new Error(detail ? `${label} — ${detail}` : label);
     error.statusCode = status;
+    error.isKeyRejected = isKeyRejected;
 
     if (response?.headers?.get) {
         const retryAfter = Number(response.headers.get("Retry-After"));
